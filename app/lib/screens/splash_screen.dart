@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../constants.dart';
+import '../l10n/app_localizations.dart';
 import '../providers/connection_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/node_discovery.dart';
 import '../theme.dart';
 
 /// Finds the node on start: the saved address, farmlens.local, then a scan of
-/// the phone's Wi-Fi or hotspot network. The Pi's address on a phone hotspot
-/// can change between boots, so a stale saved address is not a dead end.
+/// the phone's Wi-Fi or hotspot network.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, this.discovery});
 
@@ -20,22 +20,33 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
-  String _message = '';
+enum _SplashStage { idle, connecting, searching }
+
+class _SplashScreenState extends State<SplashScreen>
+    with SingleTickerProviderStateMixin {
+  _SplashStage _stage = _SplashStage.idle;
+  late final AnimationController _pulseCtrl;
 
   @override
   void initState() {
     super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
     _navigate();
   }
 
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _navigate() async {
-    // Small visual delay so the splash is visible
     await Future.delayed(const Duration(milliseconds: 800));
     if (!mounted) return;
 
-    // SettingsProvider.loadFromPrefs() is async; wait (up to 3 s) for it so
-    // a saved node address is not missed.
     final settings = Provider.of<SettingsProvider>(context, listen: false);
     int waited = 0;
     while (!settings.isLoaded && waited < 30) {
@@ -47,17 +58,16 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
     final connection = Provider.of<ConnectionProvider>(context, listen: false);
     final savedHost = Uri.tryParse(settings.deviceBaseUrl)?.host ?? '';
-    setState(() => _message = savedHost.isEmpty
-        ? 'Looking for your FarmLens node…'
-        : 'Connecting to your node…');
+    setState(() => _stage =
+        savedHost.isEmpty ? _SplashStage.searching : _SplashStage.connecting);
 
     final discovery = widget.discovery ?? NodeDiscovery();
     final nodes = await discovery.scan(
       preferredHosts: [savedHost, FarmLensConstants.defaultHostname],
       stopAtFirst: true,
       onProgress: (_, __) {
-        if (mounted && _message != 'Looking for your FarmLens node…') {
-          setState(() => _message = 'Looking for your FarmLens node…');
+        if (mounted && _stage != _SplashStage.searching) {
+          setState(() => _stage = _SplashStage.searching);
         }
       },
     );
@@ -72,53 +82,98 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+
+    final message = switch (_stage) {
+      _SplashStage.idle => '',
+      _SplashStage.connecting => l10n.splashConnecting,
+      _SplashStage.searching => l10n.splashSearching,
+    };
+
     return Scaffold(
-      backgroundColor: FarmLensColors.background,
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.eco_rounded,
-              size: 72,
-              color: FarmLensColors.primary,
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'FarmLens',
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: FarmLensColors.primary,
+      body: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.topStart,
+            end: AlignmentDirectional.bottomEnd,
+            colors: [p.heroHealthyStart, p.heroHealthyEnd],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedBuilder(
+                    animation: _pulseCtrl,
+                    builder: (context, child) {
+                      final scale = 0.94 + (_pulseCtrl.value * 0.12);
+                      return Transform.scale(scale: scale, child: child);
+                    },
+                    child: Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(36),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withAlpha(90),
+                          width: 2,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.eco_rounded,
+                        size: 52,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    l10n.appTitle,
+                    style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    l10n.appTagline,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white.withAlpha(220),
+                    ),
+                  ),
+                  const SizedBox(height: 44),
+                  const SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    message,
+                    key: const Key('splash-message'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.white.withAlpha(230),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Crop health monitoring prototype',
-              style: TextStyle(
-                fontSize: 14,
-                color: FarmLensColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 40),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: FarmLensColors.primary,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _message,
-              key: const Key('splash-message'),
-              style: const TextStyle(
-                fontSize: 13,
-                color: FarmLensColors.textSecondary,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -2,288 +2,225 @@
 
 <img src="docs/readme-icon.png" width="110" alt="FarmLens icon">
 
-# FarmLens
+# FarmLens `v0.3.0`
 
-**A crop-health node you can build: a Raspberry Pi camera node, optional ESP32 sensors and a phone app that finds it on your hotspot.**
+**Offline-first bilingual crop-health monitoring node: Raspberry Pi edge vision (`TFLite` + `OpenCV`), optional ESP32 soil/reservoir sensing, local Piper Arabic voiceover, and an RTL/LTR Flutter companion app over your phone hotspot.**
 
-[![CI](https://github.com/AbdelRahman-Madboly/farmlens/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdelRahman-Madboly/farmlens/actions/workflows/ci.yml)
-[![Release APK](https://github.com/AbdelRahman-Madboly/farmlens/actions/workflows/release-apk.yml/badge.svg)](https://github.com/AbdelRahman-Madboly/farmlens/releases/latest)
-![Status](https://img.shields.io/badge/status-prototype-orange)
+[![CI](https://github.com/Ma7moud-Hatem/farmlens/actions/workflows/ci.yml/badge.svg)](https://github.com/Ma7moud-Hatem/farmlens/actions/workflows/ci.yml)
+[![Release APK](https://github.com/Ma7moud-Hatem/farmlens/actions/workflows/release-apk.yml/badge.svg)](https://github.com/Ma7moud-Hatem/farmlens/releases/latest)
+![Version](https://img.shields.io/badge/version-v0.3.0-0D5C46)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Raspberry Pi](https://img.shields.io/badge/node-Raspberry%20Pi-A22846?logo=raspberrypi&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)
 ![ESP32](https://img.shields.io/badge/sensors-ESP32-E7352C?logo=espressif&logoColor=white)
-![Flutter](https://img.shields.io/badge/app-Flutter-02569B?logo=flutter&logoColor=white)
+![Flutter](https://img.shields.io/badge/app-Flutter%20RTL%2FLTR-02569B?logo=flutter&logoColor=white)
 
-[Download the app](https://github.com/AbdelRahman-Madboly/farmlens/releases/latest/download/farmlens.apk) · [Quick start](#quick-start) · [Setup guide](docs/SETUP-GUIDE.md) · [Hardware](#hardware) · [Status](#status) · [Roadmap](#roadmap)
+[Download APK](https://github.com/Ma7moud-Hatem/farmlens/releases/latest/download/farmlens.apk) · [App Showcase](#bilingual-flutter-app--voiceover-v030) · [Quick Start](#quick-start) · [AI & Arabic TTS](#edge-ai--offline-arabic-voiceover) · [Architecture](docs/ARCHITECTURE.md) · [Hardware](#hardware)
 
-<img src="hardware/pi-cam-case/images/concept-field.jpg" width="760" alt="FarmLens node on a tree in a tomato field">
+<img src="presentation/00_showcase_grid_4k.png" width="900" alt="FarmLens v0.3.0 Bilingual Mobile UI Showcase">
 
-<sub>Concept image of the planned field setup, not a photo of a built unit.</sub>
+<sub>Real rendered interfaces across Arabic (RTL) & English (LTR), Field Light & Showcase Dark modes, live TFLite/OpenCV leaf analysis, and active Arabic Piper voiceover. See [`presentation/`](presentation/) for full-res screens and transparent phone mockups.</sub>
 
 </div>
 
+---
+
 ## Why FarmLens
 
-A grower needs to know when a crop is stressed or diseased before it shows from across the field.
-FarmLens combines a camera image score with soil-moisture and water-level readings into one risk
-score, on a small node that runs in the field and reports to a phone, with no cloud account and
-no router.
+Smallholder growers and greenhouse operators often spot foliar diseases or irrigation failure only after crop damage spreads — and rural fields frequently lack reliable internet or cloud infrastructure.
 
-## Highlights
+FarmLens runs **100% offline** on a local phone Wi-Fi hotspot (`FarmLens` / `00000000`):
+1. A **Raspberry Pi node** captures leaf frames via CSI camera (`picamera2`), USB webcam (`opencv`), or uploaded gallery photos.
+2. **Edge vision inference** scores visual disease symptoms (`Cv`) via `TFLite` or fast OpenCV HSV/Lab analysis (`heuristic`).
+3. **Sensor-vision fusion** combines visual score `Cv` with soil moisture and reservoir water stress (`Cs`) from an optional **ESP32** (`Ccombined = w1 * Cv + w2 * Cs`) — explicitly separating **water stress** from **fungal/biotic foliage disease**.
+4. **Clinical guidance & Arabic voiceover** convert readings into partially diacritized Arabic and natural English speech, synthesized offline by local **Piper TTS** on the Pi or device TTS on the phone.
 
-- **One command on the Pi.** `install.sh` installs or updates the node, finds the camera, joins
-  the phone hotspot and starts the node on every boot.
-- **No addresses to type.** The app scans the phone's Wi-Fi and hotspot for the node and finds it
-  again when its address changes.
-- **Live camera.** An MJPEG stream from the Pi to the app and to a web dashboard on the node.
-- **Fusion score.** Visual score and soil stress combined into one score with weights and an alert
-  threshold you can change from the app.
-- **Printable case.** A PETG case with a rain hood and a tree saddle: STL, STEP, parametric source
-  and a sliced plate.
+---
 
-## How it works
+## What's New in `v0.3.0`
+
+- **Prototype & Plug-and-Play Edge AI (`node/rpi/inference.py`):**
+  - Added real-frame OpenCV HSV/Lab **`heuristic` mode** (`<30 ms`) measuring healthy green ratio, chlorosis (yellowing), dark necrotic spots, and blur/brightness quality.
+  - Upgraded **`tflite` mode** (`ai-edge-litert`) to dynamically load `models/labels.txt`, support `[0, 1]` and `[-1, 1]` normalization, return **Top-3 predictions**, and fall back gracefully (`tflite -> heuristic -> mock` in `AI_MODE=auto`).
+  - Added [`node/rpi/scripts/fetch_prototype_model.py`](node/rpi/scripts/fetch_prototype_model.py) to fetch and verify a quantized `.tflite` classifier + `labels.txt`.
+- **On-Demand Scanning & Gallery Upload (`node/rpi/api.py`):**
+  - `POST /api/scan` triggers an immediate lock-safe capture-infer-fuse cycle without waiting 30 seconds.
+  - `POST /api/scan/upload` accepts JPEG/PNG images from the phone gallery for instant plant diagnosis.
+- **Clinical Field Guidance & Offline Arabic Voiceover (`arabic_speech.py`, `tts.py`):**
+  - Bilingual mapping for all 18 `DISEASE_CLASSES` + OpenCV heuristic classes + binary `healthy`/`problem` labels.
+  - Converts digits, decimals, and percentages into natural spoken Arabic words with targeted diacritics (`التُّرْبَة`, `الرَّيّ`, `الأَوْرَاق`, `إِجْهَاد`, `تَنْبِيه`) and clear diagnostic codes (`HEALTHY`, `BIOTIC_CONCERN`, `WATER_STRESS`, `COMBINED_STRESS`).
+  - Added `POST /api/tts` backed by local **Piper TTS** (`ar_JO-kareem-medium` ONNX) with SHA-256 WAV disk caching in `logs/tts_cache/` and clean HTTP `501` fallback.
+- **Bilingual RTL/LTR & Dark/Light Flutter App (`app/`):**
+  - Instant live switching between **Arabic (RTL, Cairo)** and **English (LTR, Plus Jakarta Sans)** with all fonts bundled offline (`app/assets/fonts/`).
+  - Dual design system: **Field Light Mode** (`#0D5C46` emerald) & **Showcase Dark Mode** (`#091511` botanical charcoal).
+  - **3-layer offline voiceover stack**: Pi Piper WAV (`POST /api/tts`) -> pre-bundled Arabic cues (`assets/audio/ar/`) -> device `flutter_tts`, with animated `VoiceoverBar` and optional auto-speak alerts.
+  - **New & upgraded views**: Hero health card + Scan Now + Fusion Breakdown + animated `ESP32` gauges, live MJPEG HUD + Gallery Upload, Alert cards with real leaf thumbnails + filters + quick speak, Log trend sparkline, Log Detail zoom + Top-3 predictions breakdown.
+
+---
+
+## How It Works
 
 ```mermaid
 flowchart LR
-    cam["Pi camera"] --> node
-    esp["ESP32 sensors<br/>(optional, simulated by default)"] -- "POST /api/sensor" --> node
-    node["Raspberry Pi 4<br/>FastAPI node :8000<br/>capture, score, fuse, log"]
-    node -- "joins on every boot" --> hotspot["Phone hotspot<br/>FarmLens / 00000000"]
-    app["FarmLens app<br/>on the same phone"] -- "finds the node,<br/>REST + MJPEG stream" --> node
-    web["Web dashboard<br/>http://farmlens.local:8000"] --> node
+    cam["Pi Camera / Gallery Upload"] --> inf["InferenceEngine<br/>(TFLite -> OpenCV Heuristic -> Mock)"]
+    esp["ESP32 Sensors<br/>(soil moisture & water level)"] -- "POST /api/sensor" --> fus["Fusion Engine<br/>Ccombined = w1*Cv + w2*Cs"]
+    inf --> fus
+    fus --> sp["arabic_speech.py<br/>Guidance & Spoken AR/EN"]
+    sp --> tts["Piper TTS (/api/tts)<br/>Cached Offline WAV"]
+    fus --> api["FastAPI Node (:8000)<br/>SQLite + MJPEG + REST"]
+    tts --> api
+    api <-- "Phone Hotspot (FarmLens / 00000000)" --> app["Flutter App (RTL/LTR)<br/>Voiceover + Live HUD + Logs"]
 ```
 
-Every 30 seconds the node captures a frame, scores it, fuses the score with the latest sensor
-reading, saves the cycle to SQLite with its image, and serves the result to the app and the web
-dashboard.
-
-```
+```text
 Cs        = 0.6 * moisture_stress + 0.4 * water_stress
-Ccombined = w1 * Cv + w2 * Cs        (defaults w1 = 0.6, w2 = 0.4)
-Alert     = Ccombined > theta         (default theta = 0.5)
+Ccombined = clamp(w1 * Cv + w2 * Cs, 0, 1)    # defaults: w1 = 0.6, w2 = 0.4
+Alert     = Ccombined > theta                  # default:  theta = 0.5
 ```
 
-`Cv` is the visual disease score in [0, 1]. The weights and threshold are starting values for the
-prototype, not tuned against data. Data flow and the API are in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Full API schema and data flow are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [`node/rpi/schema.py`](node/rpi/schema.py).
 
-## Quick start
+---
 
-The full walk-through, with Raspberry Pi Imager settings, camera wiring and screenshots, is in
-**[docs/SETUP-GUIDE.md](docs/SETUP-GUIDE.md)**. The short version:
+## Bilingual Flutter App & Voiceover (`v0.3.0`)
 
-**1. Phone hotspot.** Set the Android phone's hotspot to exactly:
+| Discovery & Multi-Node Scan | Healthy Dashboard (AR Light) | Blight Alert + Piper Voice (AR Dark) | Water Stress Isolation (EN Light) |
+|---|---|---|---|
+| ![Discovery](presentation/framed/02_connection_nodes_ar_light.png) | ![Healthy AR](presentation/framed/03_dashboard_healthy_ar_light.png) | ![Alert Dark](presentation/framed/04_dashboard_blight_alert_voiceover_ar_dark.png) | ![Water Stress EN](presentation/framed/05_dashboard_water_stress_en_light.png) |
+
+| Live Camera + ROI HUD | Alerts with Thumbnails | Moisture & Risk Sparkline | Detail Zoom + Top-3 AI |
+|---|---|---|---|
+| ![Camera HUD](presentation/framed/06_camera_live_hud_ar_light.png) | ![Alerts](presentation/framed/07_alerts_thumbnails_ar_dark.png) | ![Log Sparkline](presentation/framed/08_log_sparkline_en_light.png) | ![Log Detail](presentation/framed/09_log_detail_top3_ar_light.png) |
+
+---
+
+## Quick Start
+
+Full step-by-step walk-through (SD card imaging, ribbon wiring, hotspot settings, troubleshooting) is in **[docs/SETUP-GUIDE.md](docs/SETUP-GUIDE.md)**.
+
+### 1. Phone Hotspot
+
+Configure the Android hotspot to:
 
 | Setting | Value |
 |---|---|
-| Hotspot name (SSID) | `FarmLens` (capital F and L) |
-| Password | `00000000` (eight zeros) |
-| Security | WPA2-Personal (or "WPA2/WPA3"), not WPA3-only |
+| Hotspot name (SSID) | `FarmLens` |
+| Password | `00000000` |
+| Security | WPA2-Personal (or WPA2/WPA3, not WPA3-only) |
 | Band | 2.4 GHz |
 
-> **Note:** this name and password are public. Turn the hotspot off after a demo, or use your own
-> with `--ssid "<name>" --password "<password>"` after `bash -s --` in step 3.
+### 2. Install the Node on Raspberry Pi
 
-**2. Raspberry Pi on normal Wi-Fi.** Raspberry Pi OS Bookworm or newer (64-bit), connected to
-any Wi-Fi with internet (home or office), so it can download the packages. Connect the camera
-ribbon with the Pi off, then power on.
-
-**3. Install the node.** Open a terminal on the Pi (screen and keyboard, or SSH from a laptop on
-the same Wi-Fi), paste this line and press Enter:
+On Raspberry Pi OS Bookworm (64-bit) connected to Wi-Fi with internet:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AbdelRahman-Madboly/farmlens/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Ma7moud-Hatem/farmlens/main/install.sh | bash
 ```
 
-It creates `~/farmlens`, downloads the project, installs everything, finds the camera, saves the
-`FarmLens` hotspot and makes the node start on every boot. The Pi stays on the normal Wi-Fi while
-it installs. It takes five to ten minutes and ends with "FarmLens node is running".
+`setup.sh` installs system packages (`python3-picamera2`, OpenCV, Avahi), creates `node/rpi/venv`, auto-detects the camera, configures `farmlens.local` + `farmlens-hotspot`, and enables the `farmlens` systemd service.
 
-If the short line fails, the full one is
-`curl -fsSL https://raw.githubusercontent.com/AbdelRahman-Madboly/farmlens/main/node/rpi/bootstrap.sh | bash`, or with git:
-`git clone https://github.com/AbdelRahman-Madboly/farmlens.git ~/farmlens && ~/farmlens/node/rpi/setup.sh`.
+### 3. Edge AI & Offline Arabic Voiceover (Optional Upgrade on Pi)
 
-**4. Switch to the hotspot.** Turn on the phone hotspot (`FarmLens` / `00000000`), then on the
-Pi run `sudo reboot`. After about a minute the phone's hotspot screen lists `farmlens` as a
-connected device. If the Pi ever starts on the normal Wi-Fi first, it moves to the hotspot by
-itself within about 30 seconds of the hotspot coming on.
+To enable **TFLite classification** and **Piper Arabic TTS** on the Pi (while connected to internet during setup):
 
-**5. Install the app.** On the phone, open
-[farmlens.apk](https://github.com/AbdelRahman-Madboly/farmlens/releases/latest/download/farmlens.apk),
-download it, open it and allow installing from this source. All versions are on the
-[releases page](https://github.com/AbdelRahman-Madboly/farmlens/releases).
+```bash
+cd ~/farmlens/node/rpi
 
-**6. Open FarmLens.** It finds the node by itself. If it shows the Connect screen, tap **Find my
-node**. The **Camera** tab shows the live stream.
+# 1. Install TFLite runtime + Piper TTS
+./venv/bin/pip install ai-edge-litert piper-tts
 
-### Every demo after that
+# 2. Download & verify prototype TFLite model + labels.txt
+./venv/bin/python scripts/fetch_prototype_model.py
 
-1. Turn on the phone hotspot (`FarmLens` / `00000000`).
-2. Power on the Pi and wait about a minute.
-3. Open the FarmLens app.
+# 3. Download Arabic Piper voice (ar_JO-kareem-medium)
+mkdir -p models/tts
+curl -fSL -o models/tts/ar_JO-kareem-medium.onnx.json https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx.json
+curl -fSL -o models/tts/ar_JO-kareem-medium.onnx      https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx
 
-### Update
+# 4. Enable in .env and restart
+# Set AI_MODE=auto and PIPER_BIN=/home/<user>/farmlens/node/rpi/venv/bin/piper in .env
+sudo systemctl restart farmlens && ./status.sh
+```
 
-Run the command from step 3 again (the Pi needs internet: normal Wi-Fi, or the hotspot with
-mobile data), or `~/farmlens/node/rpi/setup.sh` on the Pi. It pulls the
-latest code, keeps settings and history, and restarts the node. An older install (the old
-`install.sh` or `~/farmlens-rpi`) is taken over and its settings are copied. For a new app
-version, download the APK again.
+### 4. Connect with the Mobile App
 
-### If something does not work
+Install the latest APK from [Releases](https://github.com/Ma7moud-Hatem/farmlens/releases) (uninstall older debug-signed builds first if Android flags a signature conflict), turn on the `FarmLens` hotspot, and open **FarmLens** — it auto-discovers the Pi over `farmlens.local` or subnet scan.
 
-Run the health check on the Pi, `~/farmlens/node/rpi/status.sh`: it shows the service, the
-camera, the Wi-Fi and the last log lines. The most common fixes:
-
-| Problem | What to do |
-|---|---|
-| `curl: (22) ... error: 404` | The URL was mistyped. Copy the line exactly; the full path is `.../farmlens/main/node/rpi/bootstrap.sh` (note `node/`) |
-| The Pi never joins the hotspot | Name exactly `FarmLens`, password `00000000`, 2.4 GHz, WPA2. Turn the hotspot off and on |
-| The app says "No node found" | Wait a minute after power on, tap **Find my node** again. Fallback: type the Pi's IP (from the hotspot's connected devices list) and port `8000` |
-| "Simulated frames" in the Camera tab | The node found no camera when it started. Run `rpicam-hello --list-cameras` on the Pi: if it says "No cameras available", power off, reseat the ribbon (contacts facing the HDMI ports on a Pi 4, fully pushed in at both ends), power on. The node looks for the camera at every start. `status.sh` shows the reason |
-
-More in the [setup guide's troubleshooting](docs/SETUP-GUIDE.md#8-troubleshooting).
-
-### Run it on a computer (no hardware)
-
-Needs Python 3.11+ and, for the app, Flutter 3.x.
+### 5. Run on a Laptop (No Hardware Needed)
 
 ```bash
 cd node/rpi
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-python main.py                    # serves http://127.0.0.1:8000
+AI_MODE=heuristic python main.py    # serves http://127.0.0.1:8000
 ```
 
-Open `http://127.0.0.1:8000` for the web dashboard. To use the app, run the node with
-`API_HOST=0.0.0.0` so a phone or emulator on the same network can reach it, then
-`cd app && flutter pub get && flutter run`. An Android emulator reaches the host machine at
-`10.0.2.2`.
+In a second terminal:
 
-## Using the app
+```bash
+cd app
+flutter pub get
+flutter run
+```
 
-| Connect | Dashboard | Camera | Log |
-|---|---|---|---|
-| ![Connect screen with Find my node](docs/images/app-connect.png) | ![Dashboard](docs/images/app-dashboard.png) | ![Live camera stream](docs/images/app-camera.png) | ![Cycle log](docs/images/app-log.png) |
-
-<sub>Screenshots with the node in simulated mode (no camera attached).</sub>
-
-| Screen | What to do there |
-|---|---|
-| Dashboard | The combined risk score, the moisture and water cards and the latest label. An alert banner appears when the score passes the alert threshold |
-| Camera | The live stream from the Pi camera with its frame rate. It reconnects by itself after a drop |
-| Alerts | Every cycle that passed the threshold while the app was open |
-| Log | One row per 30 s cycle. Pull down to refresh, tap a row to see that cycle's image and numbers, export the list as JSON |
-| Settings | Move the two weight sliders and the threshold, pick the crop, test the connection. Saving writes the values to the node |
-| Connect | Opens when no node is found: **Find my node** scans again, or type the address and port `8000` |
-
-The node also serves a web dashboard at `http://farmlens.local:8000`:
-
-<img src="docs/images/web-dashboard.png" width="640" alt="Node web dashboard">
+---
 
 ## Hardware
 
-| Front | Side | Back |
+| Front | Side | Field Concept |
 |---|---|---|
-| ![Case front](hardware/pi-cam-case/images/cad-front.jpg) | ![Case side](hardware/pi-cam-case/images/cad-side.jpg) | ![Case back with saddle and strap](hardware/pi-cam-case/images/cad-back.jpg) |
+| ![Case front](hardware/pi-cam-case/images/cad-front.jpg) | ![Case side](hardware/pi-cam-case/images/cad-side.jpg) | ![Concept field](hardware/pi-cam-case/images/concept-field.jpg) |
 
-| Part | Used | Notes |
+| Part | Specification | Notes |
 |---|---|---|
-| Computer | Raspberry Pi 4 Model B | Runs the FastAPI node, camera capture and the web dashboard |
-| Camera | Raspberry Pi camera module v1.3, or a USB webcam | picamera2 or OpenCV, picked by `setup.sh` |
-| Power | 5 V 3 A USB-C supply or power bank | A weak supply makes the Pi drop Wi-Fi |
-| Sensor board | ESP32 (`esp32dev`), optional | Sends moisture and water readings to `POST /api/sensor`; simulated readings by default |
-| Case | 3D-printed PETG case with rain hood and a tree saddle | See below |
+| Compute Node | Raspberry Pi 4 Model B | Runs FastAPI, `TFLite`/`OpenCV` inference, Piper TTS, SQLite logger |
+| Camera | Raspberry Pi Camera v1.3 (`ov5647`) or USB webcam | Auto-selected (`picamera2` / `opencv` / `mock`) by `setup.sh` |
+| Power | 5 V 3 A USB-C PSU or power bank | Keeps Wi-Fi stable under inference & TTS load |
+| Sensor Bridge | ESP32 (`esp32dev`), optional | Posts soil moisture & tank water level to `POST /api/sensor` |
+| Enclosure | 3D-printed PETG case + rain hood + tree saddle | STL, STEP, 3MF & parametric `build123d` source in [`hardware/pi-cam-case`](hardware/pi-cam-case) |
 
-The case files are in [`hardware/pi-cam-case`](hardware/pi-cam-case):
+---
 
-| Files | For |
+## Verification & Current Status
+
+| Component | Verification Command | Verified Result | Physical Hardware Notes |
+|---|---|---|---|
+| Pi Backend (`node/rpi`) | `cd node/rpi && .venv/bin/python -m pytest` | **99 passed** | Verified live on Pi 4 (`aarch64`) with `picamera2`, `TFLITE` (`ai-edge-litert`), `POST /api/scan`, and `POST /api/tts` (`ar_JO-kareem-medium`) |
+| Mobile App (`app`) | `cd app && flutter analyze && flutter test` | **0 issues, 80 passed** | Tested RTL/LTR & Light/Dark at `320 px` (`1.3x` & `2.0x` text scale); release APK (`54.8 MB`) verified on Samsung A12 |
+| Firmware (`node/firmware`) | `cd node/firmware && pio test -e native` | **7 passed** (host baseline) | `esp32dev` PlatformIO build defined in CI; ESP32 probes simulated by default until wired |
+
+> **Prototype Disclaimer:** Fusion weights (`w1`, `w2`, `theta`), sensor ADC calibration curves, and the optional downloadable prototype `.tflite` classifier are engineering demonstration defaults and have not been clinically calibrated across large multi-season field datasets. See [SECURITY.md](SECURITY.md) for LAN-only security scope.
+
+---
+
+## Repository Layout
+
+| Path | Description |
 |---|---|
-| [`stl/`](hardware/pi-cam-case/stl) base, lid, saddle | Printing in any slicer (oriented for printing) |
-| [`print/`](hardware/pi-cam-case/print) sliced 3MF | Printing directly on a Bambu Lab A1 in PETG, nut pauses included |
-| [`cad/step/`](hardware/pi-cam-case/cad/step) base, lid, saddle, assembly | Opening or editing in FreeCAD, Fusion, Onshape or SolidWorks |
-| [`cad/source/`](hardware/pi-cam-case/cad/source) | Parametric source (Python, build123d): change `dimensions.yaml`, run `build.py` |
+| `install.sh` | One-line Raspberry Pi installer (`node/rpi/bootstrap.sh`) |
+| `node/rpi/` | FastAPI node server (`inference.py`, `fusion.py`, `arabic_speech.py`, `tts.py`, `api.py`, `setup.sh`) + pytest suite |
+| `node/firmware/` | ESP32 PlatformIO firmware + host-native unit tests |
+| `app/` | Bilingual Flutter companion app (RTL/LTR, Light/Dark, offline Piper/cue/device TTS) + widget/unit tests |
+| `presentation/` | Ready-to-present 4K showcase grid, transparent framed phone mockups (`framed/`), and raw 3x screens (`screens/`) |
+| `hardware/pi-cam-case/` | 3D-printable PETG enclosure (STL, STEP, 3MF, parametric CAD source) |
+| `docs/` | [Setup Guide](docs/SETUP-GUIDE.md), [Architecture](docs/ARCHITECTURE.md), and [Roadmap](docs/roadmap.md) |
 
-Screws, print settings and assembly steps are in the
-[case README](hardware/pi-cam-case/README.md).
+---
 
-<img src="hardware/pi-cam-case/images/concept-on-trunk.jpg" width="480" alt="FarmLens case on a trunk">
-
-<sub>Concept image, not a photo of a built unit.</sub>
-
-## Status
-
-**Prototype / MVP on simulated data.** There is no trained model, no dataset and no field
-measurement. The camera can be real (Pi camera module or USB webcam); sensor readings and the
-disease score still come from simulators in this repository.
-
-| Area | Working now | Not built yet |
-|---|---|---|
-| Pi server (`node/rpi`) | FastAPI server, 30 s capture-infer-fuse-log cycle, SQLite history, JPEG per cycle, live MJPEG stream, web dashboard, REST API used by the app. `setup.sh` installs or updates it, joins a phone hotspot and starts it on boot | `setup.sh` has not yet been run on a physical Pi for this release |
-| Sensors | `mock_sensor.py` generates moving moisture and water readings in-process (`SENSOR_MODE=mock`); `POST /api/sensor` accepts readings from the ESP32 | No probes wired or calibrated |
-| Inference | Mock mode (random-walk score, default). TFLite classifier path with fallback to mock when no model or runtime is present | No trained model is shipped. The TFLite path is tested only with a dummy, untrained model generated for the tests |
-| Camera | Mock backend (synthetic, labelled frames); picamera2 and OpenCV backends. `setup.sh` picks the one it finds | Not yet tested against a physical camera |
-| Firmware (`node/firmware`) | Compiles for ESP32 (`esp32dev`); posts simulated readings over WiFi; optional analog-probe build | Not flashed or run on a board for this release |
-| App (`app`) | Finds the node on the phone's Wi-Fi or hotspot, live dashboard, alerts, cycle log with images, live camera stream, fusion settings, optional API key. APK on the releases page | Not in any store; not yet tested on a physical phone |
-| Case (`hardware/pi-cam-case`) | STL, STEP, parametric source, sliced A1 plate | Not field-tested |
-| Security | Optional API key on write endpoints | No TLS, no user accounts. LAN-only prototype, see [SECURITY.md](SECURITY.md) |
-
-## Roadmap
-
-- [ ] Run `setup.sh` and the live stream on a physical Pi and camera
-- [ ] Test the app on a physical phone
-- [ ] Wire and calibrate the soil-moisture and water-level probes
-- [ ] Flash and run the ESP32 firmware on a board
-- [ ] Train and ship a disease classifier for the TFLite path
-- [ ] Field-test the case
-- [ ] TLS and user accounts
-- [ ] Multi-node platform, see [docs/roadmap.md](docs/roadmap.md)
-
-## Tests
-
-Each command is what CI runs (`.github/workflows/ci.yml`).
-
-| Part | Command | Result at v0.2.0 |
-|---|---|---|
-| Pi server | `cd node/rpi && pytest` | 59 passed |
-| Firmware logic | `cd node/firmware && pio test -e native` | 7 passed |
-| Firmware build | `cd node/firmware && pio run -e esp32dev` | builds |
-| App | `cd app && flutter analyze && flutter test` | no issues, 62 passed |
-
-## Repository layout
-
-| Path | What it is |
-|---|---|
-| `install.sh` | Short install command for the Pi; runs `node/rpi/bootstrap.sh` |
-| `node/rpi/` | Python/FastAPI server for the Raspberry Pi, with tests. `bootstrap.sh` and `setup.sh` install and update it, `status.sh` checks it |
-| `node/firmware/` | ESP32 firmware (PlatformIO), with host-side unit tests |
-| `app/` | Flutter companion app, with unit and widget tests |
-| `hardware/pi-cam-case/` | Case for the Pi and camera: STL, STEP, parametric CAD source, sliced plate, pictures, part list |
-| `docs/SETUP-GUIDE.md` | Step-by-step setup for a new user: SD card, Pi, app, troubleshooting |
-| `docs/ARCHITECTURE.md` | Data flow, fusion formula, API contract |
-| `docs/roadmap.md` | Future work, including the multi-node platform |
-
-## Release the app
-
-Push a version tag and GitHub builds the APK and attaches it to a release:
+## Building & Releasing the APK
 
 ```bash
-git tag v0.2.0 && git push origin v0.2.0
+cd app && flutter build apk --release
 ```
 
-`.github/workflows/release-apk.yml` runs the tests, builds `farmlens.apk`, and publishes it. The
-download link at the top of this file always points to the newest release. The APK is signed with
-a build-time debug key, so a phone may need the old version uninstalled before a new one installs.
+Or push a release tag to trigger `.github/workflows/release-apk.yml`:
 
-## Security
+```bash
+git tag v0.3.0 && git push origin v0.3.0
+```
 
-See [SECURITY.md](SECURITY.md) for what is protected, what is not, and how to report a problem.
+## License & Attribution
 
-## License
+Released under the [MIT License](LICENSE).
 
-MIT, see [LICENSE](LICENSE).
-
-## Author
-
-Designed and built by **Abdel Rahman Mohamad EL-Sayed** ([@AbdelRahman-Madboly](https://github.com/AbdelRahman-Madboly)) as a [VINEX](https://github.com/VINEX-Tech) product.
+Originally designed and built by **Abdel Rahman Mohamad EL-Sayed** ([@AbdelRahman-Madboly](https://github.com/AbdelRahman-Madboly)) as a [VINEX](https://github.com/VINEX-Tech) project; bilingual RTL/LTR UI, OpenCV/TFLite edge inference, instant scan/upload, offline Piper Arabic voiceover, and showcase suite maintained in [`Ma7moud-Hatem/farmlens`](https://github.com/Ma7moud-Hatem/farmlens).

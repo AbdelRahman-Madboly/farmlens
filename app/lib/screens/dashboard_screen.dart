@@ -1,13 +1,17 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/disease_l10n.dart';
 import '../models/live_data.dart';
 import '../providers/connection_provider.dart';
 import '../providers/live_provider.dart';
+import '../providers/log_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme.dart';
-import '../utils/formatters.dart';
+import '../widgets/animated_gauge.dart';
+import '../widgets/fusion_breakdown_card.dart';
+import '../widgets/voiceover_bar.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -35,8 +39,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  /// Tries to start polling. If deviceBaseUrl is still empty (SettingsProvider
-  /// not yet loaded), retries every 200ms for up to 5 seconds.
   void _startPollingWithRetry() {
     final settings = Provider.of<SettingsProvider>(context, listen: false);
     final live = Provider.of<LiveProvider>(context, listen: false);
@@ -46,18 +48,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return;
     }
 
-    // URL not ready yet - retry
     int attempts = 0;
     _startRetryTimer = Timer.periodic(const Duration(milliseconds: 200), (t) {
-      if (!mounted) { t.cancel(); return; }
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
       attempts++;
       final s = Provider.of<SettingsProvider>(context, listen: false);
       if (s.deviceBaseUrl.isNotEmpty) {
         t.cancel();
-        Provider.of<LiveProvider>(context, listen: false)
-            .startPolling(s.api());
+        Provider.of<LiveProvider>(context, listen: false).startPolling(s.api());
       } else if (attempts >= 25) {
-        // 5 seconds passed, still empty - give up
         t.cancel();
       }
     });
@@ -73,28 +75,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  Future<void> _scanNow() async {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    final live = Provider.of<LiveProvider>(context, listen: false);
+    final logs = Provider.of<LogProvider>(context, listen: false);
+
+    if (!settings.isConfigured) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.scanFailed), backgroundColor: p.alert),
+      );
+      return;
+    }
+
+    final result = await live.scanNow(settings.api());
+    if (!mounted) return;
+    if (result != null) {
+      await logs.loadLogs(settings.api());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${l10n.scanComplete}: ${localizeDetectionClass(l10n, result.detectionClass)}',
+          ),
+          backgroundColor: p.primary,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.scanFailed), backgroundColor: p.alert),
+      );
+    }
+  }
+
   void _checkAndShowAlertSnackBar(LiveData data) {
     if (isNewAlert(data, _lastAlertCycleId)) {
       _lastAlertCycleId = data.cycleId;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        final l10n = AppLocalizations.of(context)!;
+        final p = context.palette;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Alert: ${formatDetectionClass(data.detectionClass)}',
+              l10n.alertPrefix(
+                localizeDetectionClass(l10n, data.detectionClass),
+              ),
               style: const TextStyle(
-                  fontWeight: FontWeight.w600, color: Colors.white),
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
             ),
-            backgroundColor: FarmLensColors.alert,
-            behavior: SnackBarBehavior.floating,
+            backgroundColor: p.alert,
             duration: const Duration(seconds: 4),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10)),
-            margin: EdgeInsets.only(
-              bottom: MediaQuery.of(context).size.height - 120,
-              left: 16,
-              right: 16,
-            ),
           ),
         );
       });
@@ -110,6 +144,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final settings = context.watch<SettingsProvider>();
+
     return Consumer2<LiveProvider, ConnectionProvider>(
       builder: (context, liveProvider, connProvider, _) {
         final data = liveProvider.latest;
@@ -119,100 +156,212 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _checkAndShowAlertSnackBar(data);
 
         return Scaffold(
-          backgroundColor: FarmLensColors.background,
-          appBar: AppBar(
-            backgroundColor: FarmLensColors.background,
-            elevation: 0,
-            title: Row(
+          backgroundColor: p.surface,
+          body: SafeArea(
+            child: Column(
               children: [
-                const Icon(Icons.eco_rounded,
-                    color: FarmLensColors.primary, size: 20),
-                const SizedBox(width: 8),
-                const Text('FarmLens',
-                    style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: FarmLensColors.primary)),
-                const SizedBox(width: 8),
-                _NodeStatusDot(
-                    isConnected: connProvider.isConnected && !isError),
+                _LiveHeaderBar(
+                  isConnected: connProvider.isConnected && !isError,
+                  aiMode: data.aiMode.isNotEmpty
+                      ? data.aiMode
+                      : (connProvider.nodeStatus?.aiMode ?? ''),
+                  cameraBackend: connProvider.nodeStatus?.cameraBackend ?? '',
+                  settings: settings,
+                  onRefresh: _manualRefresh,
+                ),
+                Expanded(
+                  child: isError
+                      ? _ErrorState(onRetry: _manualRefresh)
+                      : isEmpty
+                          ? const _LoadingState()
+                          : RefreshIndicator(
+                              color: p.primary,
+                              onRefresh: () async => _manualRefresh(),
+                              child: _DashboardBody(
+                                data: data,
+                                settings: settings,
+                                isScanning: liveProvider.isScanning,
+                                onScanNow: _scanNow,
+                              ),
+                            ),
+                ),
               ],
             ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.refresh,
-                    color: FarmLensColors.textSecondary),
-                onPressed: _manualRefresh,
-                tooltip: 'Refresh',
-              ),
-            ],
           ),
-          body: isError
-              ? _ErrorState(onRetry: _manualRefresh)
-              : isEmpty
-                  ? const _LoadingState()
-                  : _DashboardBody(data: data),
         );
       },
     );
   }
 }
 
-// ─── Loading ──────────────────────────────────────────────────────────────────
+class _LiveHeaderBar extends StatelessWidget {
+  final bool isConnected;
+  final String aiMode;
+  final String cameraBackend;
+  final SettingsProvider settings;
+  final VoidCallback onRefresh;
 
-class _LoadingState extends StatelessWidget {
-  const _LoadingState();
+  const _LiveHeaderBar({
+    required this.isConnected,
+    required this.aiMode,
+    required this.cameraBackend,
+    required this.settings,
+    required this.onRefresh,
+  });
+
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+    final modeText = aiMode.isNotEmpty ? localizeAiMode(l10n, aiMode) : '';
+
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 12, 6),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircularProgressIndicator(color: FarmLensColors.primary),
-          SizedBox(height: 16),
-          Text('Connecting to node…',
-              style: TextStyle(
-                  color: FarmLensColors.textSecondary, fontSize: 14)),
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [p.heroHealthyStart, p.heroHealthyEnd],
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child:
+                    const Icon(Icons.eco_rounded, color: Colors.white, size: 18),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.appTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: settings.toggleLocale,
+                child: Container(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: p.chipBg,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Text(
+                    settings.isArabic ? 'EN' : 'عربي',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: p.primary,
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints:
+                    const BoxConstraints(minWidth: 36, minHeight: 36),
+                padding: EdgeInsets.zero,
+                onPressed: settings.toggleThemeMode,
+                tooltip:
+                    settings.isDarkMode ? l10n.themeLight : l10n.themeDark,
+                icon: Icon(
+                  settings.isDarkMode
+                      ? Icons.light_mode_rounded
+                      : Icons.dark_mode_rounded,
+                  size: 19,
+                  color: p.textSecondary,
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints:
+                    const BoxConstraints(minWidth: 36, minHeight: 36),
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.refresh_rounded,
+                    size: 19, color: p.textSecondary),
+                onPressed: onRefresh,
+                tooltip: l10n.refresh,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isConnected ? p.accent : p.alert,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      isConnected ? l10n.statusConnected : l10n.statusOffline,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: p.textSecondary),
+                    ),
+                  ),
+                ],
+              ),
+              if (modeText.isNotEmpty)
+                Text(
+                  '· $modeText',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: p.primary,
+                  ),
+                ),
+              if (cameraBackend.isNotEmpty)
+                Text(
+                  '· $cameraBackend',
+                  style: TextStyle(fontSize: 11, color: p.textSecondary),
+                ),
+            ],
+          ),
         ],
       ),
     );
   }
 }
 
-// ─── Error ────────────────────────────────────────────────────────────────────
+class _LoadingState extends StatelessWidget {
+  const _LoadingState();
 
-class _ErrorState extends StatelessWidget {
-  final VoidCallback onRetry;
-  const _ErrorState({required this.onRetry});
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.wifi_off_rounded,
-              size: 48, color: FarmLensColors.textSecondary),
-          const SizedBox(height: 12),
-          const Text('Node offline',
-              style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: FarmLensColors.textPrimary)),
-          const SizedBox(height: 6),
-          const Text('Could not reach the ESP32 node',
-              style: TextStyle(
-                  fontSize: 13, color: FarmLensColors.textSecondary)),
-          const SizedBox(height: 20),
-          ElevatedButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('Retry'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: FarmLensColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
+          CircularProgressIndicator(color: p.primary),
+          const SizedBox(height: 16),
+          Text(
+            l10n.statusConnecting,
+            style: TextStyle(color: p.textSecondary, fontSize: 14),
           ),
         ],
       ),
@@ -220,83 +369,146 @@ class _ErrorState extends StatelessWidget {
   }
 }
 
-// ─── Node status dot ──────────────────────────────────────────────────────────
+class _ErrorState extends StatelessWidget {
+  final VoidCallback onRetry;
+  const _ErrorState({required this.onRetry});
 
-class _NodeStatusDot extends StatelessWidget {
-  final bool isConnected;
-  const _NodeStatusDot({required this.isConnected});
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: isConnected ? FarmLensColors.primary : FarmLensColors.alert,
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.wifi_off_rounded, size: 48, color: p.textSecondary),
+            const SizedBox(height: 12),
+            Text(
+              l10n.nodeOfflineTitle,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l10n.nodeOfflineSubtitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: p.textSecondary),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(l10n.retry),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: p.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-// ─── Dashboard body ───────────────────────────────────────────────────────────
-
 class _DashboardBody extends StatelessWidget {
   final LiveData data;
-  const _DashboardBody({required this.data});
+  final SettingsProvider settings;
+  final bool isScanning;
+  final VoidCallback onScanNow;
+
+  const _DashboardBody({
+    required this.data,
+    required this.settings,
+    required this.isScanning,
+    required this.onScanNow,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (data.alert) ...[
-            _AlertBanner(detectionClass: data.detectionClass),
-            const SizedBox(height: 12),
-          ],
-          _DetectionCard(data: data),
-          const SizedBox(height: 12),
-          _CombinedScoreCard(data: data),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: _SensorCard(
-                label: 'Soil Moisture',
-                value: data.moisturePct,
-                unit: '%',
-                icon: Icons.water_drop_outlined,
-                stress: data.moistureStress,
-                activeColor: FarmLensColors.primary,
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: _SensorCard(
-                label: 'Water Level',
-                value: data.waterPct,
-                unit: '%',
-                icon: Icons.waves_outlined,
-                stress: data.waterStress,
-                activeColor: FarmLensColors.amber,
-              )),
-            ],
+          _HeroCropHealthCard(
+            data: data,
+            settings: settings,
+            isScanning: isScanning,
+            onScanNow: onScanNow,
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: _ScoreChip(
-                label: 'Cv  (AI conf.)',
-                value: data.cv,
-                color: FarmLensColors.primary,
-              )),
-              const SizedBox(width: 8),
-              Expanded(child: _ScoreChip(
-                label: 'Cs  (stress)',
-                value: data.cs,
-                color: FarmLensColors.alert,
-              )),
-            ],
+          const SizedBox(height: 14),
+          FusionBreakdownCard(
+            data: data,
+            theta: settings.fusionSettings.theta,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 290) {
+                return Column(
+                  children: [
+                    AnimatedGaugeCard(
+                      label: l10n.soilMoisture,
+                      value: data.moisturePct,
+                      icon: Icons.water_drop_outlined,
+                      stress: data.moistureStress,
+                      activeColor: p.primary,
+                      sensorSource: data.sensorSource,
+                    ),
+                    const SizedBox(height: 12),
+                    AnimatedGaugeCard(
+                      label: l10n.waterLevel,
+                      value: data.waterPct,
+                      icon: Icons.waves_outlined,
+                      stress: data.waterStress,
+                      activeColor: p.amber,
+                      sensorSource: data.sensorSource,
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: AnimatedGaugeCard(
+                      label: l10n.soilMoisture,
+                      value: data.moisturePct,
+                      icon: Icons.water_drop_outlined,
+                      stress: data.moistureStress,
+                      activeColor: p.primary,
+                      sensorSource: data.sensorSource,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: AnimatedGaugeCard(
+                      label: l10n.waterLevel,
+                      value: data.waterPct,
+                      icon: Icons.waves_outlined,
+                      stress: data.waterStress,
+                      activeColor: p.amber,
+                      sensorSource: data.sensorSource,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 14),
           _CycleInfoCard(data: data),
         ],
       ),
@@ -304,319 +516,273 @@ class _DashboardBody extends StatelessWidget {
   }
 }
 
-// ─── Alert Banner ─────────────────────────────────────────────────────────────
+class _HeroCropHealthCard extends StatelessWidget {
+  final LiveData data;
+  final SettingsProvider settings;
+  final bool isScanning;
+  final VoidCallback onScanNow;
 
-class _AlertBanner extends StatelessWidget {
-  final String detectionClass;
-  const _AlertBanner({required this.detectionClass});
+  const _HeroCropHealthCard({
+    required this.data,
+    required this.settings,
+    required this.isScanning,
+    required this.onScanNow,
+  });
+
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+    final lang = settings.locale.languageCode;
+    final healthy = data.detectionClass.toLowerCase().contains('healthy');
+
+    final List<Color> gradientColors;
+    if (data.alert || data.ccombined >= 0.65) {
+      gradientColors = [p.heroAlertStart, p.heroAlertEnd];
+    } else if (data.ccombined >= 0.4 || (!healthy && data.cv >= 0.35)) {
+      gradientColors = [p.heroWarnStart, p.heroWarnEnd];
+    } else {
+      gradientColors = [p.heroHealthyStart, p.heroHealthyEnd];
+    }
+
+    final classLabel = localizeDetectionClass(l10n, data.detectionClass);
+    final guidance = data.guidanceForLocale(lang);
+    final speech = data.speechTextForLocale(lang).isNotEmpty
+        ? data.speechTextForLocale(lang)
+        : (guidance.isNotEmpty ? guidance : classLabel);
+
+    final showPrototypeBadge =
+        data.aiMode.isEmpty || data.aiMode == 'mock' || data.aiMode == 'heuristic';
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: FarmLensColors.alert.withAlpha(20),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: FarmLensColors.alert.withAlpha(80)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.warning_amber_rounded,
-              color: FarmLensColors.alert, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '⚠  Alert: ${formatDetectionClass(detectionClass)}',
-              style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: FarmLensColors.alert),
-            ),
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: gradientColors,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: gradientColors.last.withAlpha(64),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
-    );
-  }
-}
-
-// ─── Detection Card ───────────────────────────────────────────────────────────
-
-class _DetectionCard extends StatelessWidget {
-  final LiveData data;
-  const _DetectionCard({required this.data});
-  @override
-  Widget build(BuildContext context) {
-    final healthy = data.detectionClass.toLowerCase().contains('healthy');
-    final color = healthy ? FarmLensColors.primary : FarmLensColors.alert;
-    return _Card(
-      child: Row(
-        children: [
-          Container(
-            width: 48, height: 48,
-            decoration: BoxDecoration(
-              color: color.withAlpha(25),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              healthy ? Icons.eco_rounded : Icons.bug_report_outlined,
-              color: color, size: 24,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('AI Detection',
-                    style: TextStyle(
-                        fontSize: 11, color: FarmLensColors.textSecondary)),
-                const SizedBox(height: 4),
-                Text(formatDetectionClass(data.detectionClass),
-                    style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: color)),
-              ],
-            ),
-          ),
-          Text('${(data.detectionConf * 100).toStringAsFixed(0)}%',
-              style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: color)),
-        ],
-      ),
-    );
-  }
-}
-
-// ─── Combined Score Card ──────────────────────────────────────────────────────
-
-class _CombinedScoreCard extends StatelessWidget {
-  final LiveData data;
-  const _CombinedScoreCard({required this.data});
-  @override
-  Widget build(BuildContext context) {
-    final color = ccombinedColor(data.ccombined);
-    return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Text('Combined Score  (Ccombined)',
-                  style: TextStyle(
-                      fontSize: 11, color: FarmLensColors.textSecondary)),
-              const Spacer(),
-              if (data.alert)
+              Container(
+                padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(36),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      healthy ? Icons.verified_rounded : Icons.biotech_rounded,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        l10n.aiDetection,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (showPrototypeBadge)
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 3),
+                  padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
-                    color: FarmLensColors.alert,
+                    color: Colors.black.withAlpha(45),
                     borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white.withAlpha(70)),
                   ),
-                  child: const Text('ALERT',
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white)),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: data.ccombined.clamp(0.0, 1.0),
-                    minHeight: 10,
-                    backgroundColor: FarmLensColors.border,
-                    valueColor: AlwaysStoppedAnimation<Color>(color),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(data.ccombined.toStringAsFixed(3),
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: color)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─── Sensor Card ──────────────────────────────────────────────────────────────
-
-class _SensorCard extends StatelessWidget {
-  final String label;
-  final double value;
-  final String unit;
-  final IconData icon;
-  final int stress;
-  final Color activeColor;
-  const _SensorCard({
-    required this.label,
-    required this.value,
-    required this.unit,
-    required this.icon,
-    required this.stress,
-    required this.activeColor,
-  });
-  @override
-  Widget build(BuildContext context) {
-    final isStress = stress == 1;
-    final displayColor = isStress ? FarmLensColors.alert : activeColor;
-    return _Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 16, color: displayColor),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(label,
+                  child: Text(
+                    l10n.prototypeAiBadge,
                     style: const TextStyle(
-                        fontSize: 11,
-                        color: FarmLensColors.textSecondary)),
-              ),
-              if (isStress)
-                const Icon(Icons.warning_amber_rounded,
-                    size: 14, color: FarmLensColors.alert),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: 10),
-          _GaugeArc(value: value / 100.0, color: displayColor),
-          const SizedBox(height: 6),
-          Center(
-            child: Text('${value.toStringAsFixed(1)}$unit',
-                style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: isStress
-                        ? FarmLensColors.alert
-                        : FarmLensColors.textPrimary)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─── Gauge Arc ────────────────────────────────────────────────────────────────
-
-class _GaugeArc extends StatelessWidget {
-  final double value;
-  final Color color;
-  const _GaugeArc({required this.value, required this.color});
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 60,
-      child: CustomPaint(
-        painter: _GaugePainter(value: value.clamp(0.0, 1.0), color: color),
-      ),
-    );
-  }
-}
-
-class _GaugePainter extends CustomPainter {
-  final double value;
-  final Color color;
-  const _GaugePainter({required this.value, required this.color});
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height * 0.9;
-    final r = math.min(cx, cy) * 0.9;
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      math.pi, math.pi, false,
-      Paint()
-        ..color = FarmLensColors.border
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 8
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      math.pi, math.pi * value, false,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 8
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-  @override
-  bool shouldRepaint(_GaugePainter old) =>
-      old.value != value || old.color != color;
-}
-
-// ─── Score Chip ───────────────────────────────────────────────────────────────
-
-class _ScoreChip extends StatelessWidget {
-  final String label;
-  final double value;
-  final Color color;
-  const _ScoreChip(
-      {required this.label, required this.value, required this.color});
-  @override
-  Widget build(BuildContext context) {
-    return _Card(
-      child: Row(
-        children: [
-          Container(
-            width: 4, height: 32,
-            decoration: BoxDecoration(
-                color: color, borderRadius: BorderRadius.circular(2)),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(label,
-                  style: const TextStyle(
-                      fontSize: 10, color: FarmLensColors.textSecondary)),
-              const SizedBox(height: 2),
-              Text(value.toStringAsFixed(3),
-                  style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: color)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      classLabel,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                        height: 1.25,
+                      ),
+                    ),
+                    if (data.diagnosisCode.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        localizeDiagnosisCode(l10n, data.diagnosisCode),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white.withAlpha(220),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${(data.detectionConf * 100).toStringAsFixed(0)}%',
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Text(
+                      l10n.confidenceLabel,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.white.withAlpha(210),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
+          ),
+          if (guidance.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              guidance,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: Colors.white.withAlpha(235),
+                height: 1.4,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          VoiceoverBar(
+            text: speech,
+            cycleId: data.cycleId,
+            diagnosisCode: data.diagnosisCode,
+            alert: data.alert,
+            onDarkHero: true,
+            compact: true,
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: isScanning ? null : onScanNow,
+              icon: isScanning
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF0D5C46),
+                      ),
+                    )
+                  : const Icon(Icons.document_scanner_rounded, size: 18),
+              label: Text(
+                isScanning ? l10n.scanningNow : l10n.scanNow,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                backgroundColor: Colors.white,
+                foregroundColor: const Color(0xFF0D5C46),
+                disabledBackgroundColor: Colors.white.withAlpha(180),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 }
-
-// ─── Cycle Info Card ──────────────────────────────────────────────────────────
 
 class _CycleInfoCard extends StatelessWidget {
   final LiveData data;
   const _CycleInfoCard({required this.data});
+
   @override
   Widget build(BuildContext context) {
-    return _Card(
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.border, width: 1),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Cycle Info',
-              style: TextStyle(
-                  fontSize: 11, color: FarmLensColors.textSecondary)),
+          Text(
+            l10n.cycleInfo,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: p.textSecondary,
+            ),
+          ),
           const SizedBox(height: 8),
-          _InfoRow(label: 'Cycle ID', value: data.cycleId),
-          _InfoRow(label: 'Node', value: data.nodeId),
-          _InfoRow(label: 'Uptime', value: timeAgo(data.ts)),
+          _InfoRow(label: l10n.cycleIdLabel, value: data.cycleId, ltr: true),
+          _InfoRow(label: l10n.nodeLabel, value: data.nodeId, ltr: true),
+          _InfoRow(
+            label: l10n.updatedLabel,
+            value: localizeTimeAgo(l10n, data.ts),
+          ),
         ],
       ),
     );
@@ -626,48 +792,52 @@ class _CycleInfoCard extends StatelessWidget {
 class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
-  const _InfoRow({required this.label, required this.value});
+  final bool ltr;
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    this.ltr = false,
+  });
+
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final valWidget = Text(
+      value,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: p.textPrimary,
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          SizedBox(
-            width: 80,
-            child: Text(label,
-                style: const TextStyle(
-                    fontSize: 12, color: FarmLensColors.textSecondary)),
-          ),
           Expanded(
-            child: Text(value,
-                style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: FarmLensColors.textPrimary)),
+            flex: 2,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12, color: p.textSecondary),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 3,
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: ltr
+                  ? Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: valWidget,
+                    )
+                  : valWidget,
+            ),
           ),
         ],
       ),
-    );
-  }
-}
-
-// ─── Card wrapper ─────────────────────────────────────────────────────────────
-
-class _Card extends StatelessWidget {
-  final Widget child;
-  const _Card({required this.child});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: FarmLensColors.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: FarmLensColors.border, width: 0.5),
-      ),
-      child: child,
     );
   }
 }

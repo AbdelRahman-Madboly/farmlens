@@ -19,4 +19,11 @@ class FarmLensConstants {
   static const String prefKeyBaseUrl = 'device_base_url';
   static const String prefKeyRecentUrls = 'recent_urls';
   static const String prefKeyApiKey = 'device_api_key';
+
+  // Bilingual UI, theme, and voiceover preferences
+  static const String prefKeyLocale = 'app_locale';
+  static const String prefKeyThemeMode = 'app_theme_mode';
+  static const String prefKeyAutoSpeakAlerts = 'voiceover_auto_speak';
+  static const String prefKeyTtsRate = 'voiceover_tts_rate';
+  static const String prefKeyVoiceoverEnabled = 'voiceover_enabled';
 }

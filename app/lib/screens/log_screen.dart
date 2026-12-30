@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/disease_l10n.dart';
 import '../models/cycle_log.dart';
 import '../providers/log_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/trend_sparkline.dart';
 
 class LogScreen extends StatefulWidget {
   const LogScreen({super.key});
@@ -32,35 +35,36 @@ class _LogScreenState extends State<LogScreen> {
   }
 
   Future<void> _exportLogs() async {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
     final logProvider = Provider.of<LogProvider>(context, listen: false);
     final cycles = logProvider.cycles;
     if (cycles.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No logs to export')),
+        SnackBar(content: Text(l10n.noLogsToExport)),
       );
       return;
     }
 
     final jsonList = cycles.map((c) => c.toJson()).toList();
-
     final jsonStr = const JsonEncoder.withIndent('  ').convert(jsonList);
-    await Share.share(jsonStr, subject: 'FarmLens cycle log (simulated data)');
+    await Share.share(jsonStr, subject: 'FarmLens cycle log');
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Text('Log exported'),
-        backgroundColor: FarmLensColors.primary,
-        behavior: SnackBarBehavior.floating,
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        content: Text(l10n.logExported),
+        backgroundColor: p.primary,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+
     return Consumer<LogProvider>(
       builder: (context, logProvider, _) {
         final cycles = logProvider.cycles;
@@ -68,63 +72,62 @@ class _LogScreenState extends State<LogScreen> {
         final lastTs = cycles.isNotEmpty ? cycles.first.ts : 0;
 
         return Scaffold(
-          backgroundColor: FarmLensColors.background,
+          backgroundColor: p.surface,
           body: SafeArea(
             child: Column(
               children: [
                 // ── App Bar ───────────────────────────
                 Container(
-                  color: FarmLensColors.card,
-                  padding: const EdgeInsets.symmetric(
+                  color: p.card,
+                  padding: const EdgeInsetsDirectional.symmetric(
                       horizontal: 16, vertical: 14),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Traceability Log',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          color: FarmLensColors.textPrimary,
+                      Expanded(
+                        child: Text(
+                          l10n.traceabilityLog,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
                         ),
                       ),
-                      TextButton(
+                      TextButton.icon(
                         onPressed: _exportLogs,
-                        style: TextButton.styleFrom(
-                          foregroundColor: FarmLensColors.primary,
-                          padding: EdgeInsets.zero,
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text(
-                          'Export',
+                        icon: Icon(Icons.ios_share_rounded,
+                            size: 16, color: p.primary),
+                        label: Text(
+                          l10n.exportLabel,
                           style: TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w600),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: p.primary,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const Divider(
-                    height: 0.5,
-                    thickness: 0.5,
-                    color: FarmLensColors.border),
+                Divider(height: 1, thickness: 1, color: p.border),
 
                 // ── Summary Strip ──────────────────────
                 if (!logProvider.isLoading && cycles.isNotEmpty)
                   Container(
                     width: double.infinity,
-                    color: const Color(0xFFE1F5EE),
-                    padding: const EdgeInsets.symmetric(
+                    color: p.chipBg,
+                    padding: const EdgeInsetsDirectional.symmetric(
                         horizontal: 16, vertical: 8),
                     child: Text(
-                      '${cycles.length} cycles · '
-                      '$alertCount alert${alertCount == 1 ? '' : 's'} · '
-                      'Last ${timeAgo(lastTs)}',
-                      style: const TextStyle(
+                      l10n.logSummary(
+                        cycles.length,
+                        alertCount,
+                        localizeTimeAgo(l10n, lastTs),
+                      ),
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF0F6E56),
-                        fontWeight: FontWeight.w500,
+                        color: p.primary,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -140,68 +143,77 @@ class _LogScreenState extends State<LogScreen> {
   }
 
   Widget _buildBody(LogProvider logProvider, List<CycleLog> cycles) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+
     if (logProvider.isLoading) return const _ShimmerList();
 
     if (logProvider.error != null) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.cloud_off_rounded,
-                size: 48, color: FarmLensColors.textSecondary),
-            const SizedBox(height: 12),
-            Text(
-              logProvider.error!,
-              style: const TextStyle(
-                  color: FarmLensColors.textSecondary, fontSize: 14),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 20),
-            ElevatedButton.icon(
-              onPressed: _loadLogs,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Retry'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: FarmLensColors.primary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.cloud_off_rounded, size: 48, color: p.textSecondary),
+              const SizedBox(height: 12),
+              Text(
+                logProvider.error!,
+                style: TextStyle(color: p.textSecondary, fontSize: 14),
+                textAlign: TextAlign.center,
               ),
-            ),
-          ],
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: _loadLogs,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(l10n.retry),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: p.primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
     if (cycles.isEmpty) {
-      return const Center(
-        child: Text(
-          'No cycles logged yet\nWaiting for FarmLens node',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 14,
-            color: FarmLensColors.textSecondary,
-            height: 1.6,
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            l10n.noCyclesLogged,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              color: p.textSecondary,
+              height: 1.6,
+            ),
           ),
         ),
       );
     }
 
     return RefreshIndicator(
-      color: FarmLensColors.primary,
+      color: p.primary,
       onRefresh: _loadLogs,
       child: ListView.builder(
-        itemCount: cycles.length,
-        itemBuilder: (context, i) => _LogRow(cycle: cycles[i]),
+        padding: const EdgeInsets.only(bottom: 24),
+        itemCount: cycles.length + 1,
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return TrendSparklineCard(cycles: cycles);
+          }
+          return _LogRow(cycle: cycles[i - 1]);
+        },
       ),
     );
   }
 }
-
-// ─────────────────────────────────────────────
-// Shimmer Loading
-// ─────────────────────────────────────────────
 
 class _ShimmerList extends StatefulWidget {
   const _ShimmerList();
@@ -233,6 +245,7 @@ class _ShimmerListState extends State<_ShimmerList>
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return AnimatedBuilder(
       animation: _opacity,
       builder: (context, _) => ListView.builder(
@@ -240,12 +253,12 @@ class _ShimmerListState extends State<_ShimmerList>
         itemBuilder: (context, i) => Opacity(
           opacity: _opacity.value,
           child: Container(
-            height: 64,
-            margin:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            height: 68,
+            margin: const EdgeInsetsDirectional.symmetric(
+                horizontal: 16, vertical: 6),
             decoration: BoxDecoration(
-              color: FarmLensColors.border,
-              borderRadius: BorderRadius.circular(8),
+              color: p.border,
+              borderRadius: BorderRadius.circular(14),
             ),
           ),
         ),
@@ -254,82 +267,86 @@ class _ShimmerListState extends State<_ShimmerList>
   }
 }
 
-// ─────────────────────────────────────────────
-// Log Row
-// ─────────────────────────────────────────────
-
 class _LogRow extends StatelessWidget {
   final CycleLog cycle;
   const _LogRow({required this.cycle});
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+    final settings = context.watch<SettingsProvider>();
+    final baseUrl = settings.deviceBaseUrl;
+    final imageUrl = cycle.hasImage && baseUrl.isNotEmpty
+        ? settings.api().imageUrl(cycle.id)
+        : null;
+
+    return InkWell(
       onTap: () => context.push('/log/${cycle.id}'),
-      behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 64,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: const BoxDecoration(
-          border: Border(
-            bottom:
-                BorderSide(color: FarmLensColors.border, width: 0.5),
-          ),
+        margin: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: p.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: p.border, width: 1),
         ),
         child: Row(
           children: [
-            // ── Date / Time ──────────────────────────
-            SizedBox(
-              width: 44,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    formatDate(cycle.ts),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: FarmLensColors.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    formatTime(cycle.ts),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: FarmLensColors.textSecondary,
-                    ),
-                  ),
-                ],
+            // ── Thumbnail preview ───────────────────
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: 48,
+                height: 48,
+                color: p.chipBg,
+                child: imageUrl == null
+                    ? Icon(Icons.eco_outlined, size: 22, color: p.primary)
+                    : Image.network(
+                        imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Icon(
+                          Icons.image_outlined,
+                          size: 20,
+                          color: p.textSecondary,
+                        ),
+                      ),
               ),
             ),
             const SizedBox(width: 12),
 
-            // ── Detection + Cycle ID ─────────────────
+            // ── Detection + Date / Cycle ID ─────────
             Expanded(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    formatDetectionClass(cycle.detectionClass),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: FarmLensColors.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    cycle.id,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: FarmLensColors.textSecondary,
-                    ),
+                    localizeDetectionClass(l10n, cycle.detectionClass),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      '${formatDate(cycle.ts)} · ${formatTime(cycle.ts)}  ·  ${cycle.moisturePct.toStringAsFixed(0)}%',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: p.textSecondary,
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
 
             // ── Score + alert dot ────────────────────
             Column(
@@ -340,10 +357,10 @@ class _LogRow extends StatelessWidget {
                 if (cycle.alert) ...[
                   const SizedBox(height: 4),
                   Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: FarmLensColors.alert,
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: p.alert,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -357,28 +374,29 @@ class _LogRow extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────
-// Score Pill
-// ─────────────────────────────────────────────
-
 class _ScorePill extends StatelessWidget {
   final double value;
   const _ScorePill({required this.value});
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: ccombinedColor(value),
+        color: p.statusColorFor(value),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(
-        value.toStringAsFixed(2),
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text(
+          value.toStringAsFixed(2),
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+          ),
         ),
       ),
     );

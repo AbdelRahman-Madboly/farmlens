@@ -9,6 +9,7 @@ fusion.compute() returns a plain dict; tests validate it against CycleResult.
 SensorReading and SettingsUpdate validate the bodies of the two write
 endpoints, so a malformed request gets a 422 instead of a server error.
 """
+from typing import Any
 from pydantic import BaseModel, Field
 
 
@@ -22,7 +23,7 @@ class CycleResult(BaseModel):
     moisture_stress: int         # 1 if moisture_pct < MOISTURE_STRESS_THRESHOLD, else 0
     water_stress: int            # 1 if water_pct < WATER_STRESS_THRESHOLD, else 0
     cs: float                    # Soil stress score: 0.6*moisture_stress + 0.4*water_stress
-    cv: float                    # Visual disease score, 0-1 (mock or TFLite)
+    cv: float                    # Visual disease score, 0-1 (mock, heuristic or TFLite)
     ccombined: float             # w1*cv + w2*cs, clamped to [0, 1]
     alert: bool                  # True if ccombined > theta
     detection_class: str         # e.g. "Tomato_healthy", "Tomato_Late_blight", "none"
@@ -31,6 +32,17 @@ class CycleResult(BaseModel):
     has_image: bool              # True if a JPEG was saved for this cycle
     fault: int                   # 1 if no sensor reading received yet, else 0
     sensor_source: str           # "mock", "esp32" or "none"
+    # Additive optional fields (v0.3+)
+    ai_mode: str | None = None
+    latency_ms: float | None = None
+    top_predictions: list[dict[str, Any]] | None = None
+    scan_source: str | None = None
+    quality: dict[str, Any] | None = None
+    diagnosis_code: str | None = None
+    guidance_ar: str | None = None
+    guidance_en: str | None = None
+    speech_text_ar: str | None = None
+    speech_text_en: str | None = None
 
 
 class SensorReading(BaseModel):
@@ -53,3 +65,9 @@ class SettingsUpdate(BaseModel):
     w2: float | None = Field(None, ge=0, le=1)
     theta: float | None = Field(None, ge=0, le=1)
     crop_type: str | None = Field(None, min_length=1, max_length=32)
+
+
+class TtsRequest(BaseModel):
+    """Body of POST /api/tts."""
+    text: str = Field(..., min_length=1, max_length=2000)
+    lang: str = Field("ar", min_length=2, max_length=16)

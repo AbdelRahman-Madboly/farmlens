@@ -259,8 +259,12 @@ def draw_overlay(frame_rgb: np.ndarray, detection_class: str,
                 cv2.FONT_HERSHEY_SIMPLEX, 0.38, (120, 120, 120), 1)
 
     # Top-left: mode watermark
-    mode_label = "MOCK MODE" if ai_mode == "mock" else "TFLITE CLASSIFIER"
-    mode_col   = (40, 140, 200) if ai_mode == "mock" else (40, 200, 40)
+    if ai_mode == "mock":
+        mode_label, mode_col = "MOCK MODE", (40, 140, 200)
+    elif ai_mode == "heuristic":
+        mode_label, mode_col = "OPENCV HEURISTIC", (40, 190, 210)
+    else:
+        mode_label, mode_col = "TFLITE CLASSIFIER", (40, 200, 40)
     cv2.putText(bgr, mode_label, (10, 22),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, mode_col, 1)
 

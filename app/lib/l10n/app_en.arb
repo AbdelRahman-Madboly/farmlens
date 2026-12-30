@@ -1,0 +1,287 @@
+{
+  "@@locale": "en",
+  "appTitle": "FarmLens",
+  "appTagline": "Crop health monitoring prototype",
+  "navDashboard": "Dashboard",
+  "navCamera": "Camera",
+  "navAlerts": "Alerts",
+  "navLog": "Log",
+  "navSettings": "Settings",
+
+  "splashSearching": "Looking for your FarmLens node…",
+  "splashConnecting": "Connecting to your node…",
+
+  "findNodeTitle": "Find my node (recommended)",
+  "findNodeScanning": "Searching local network…",
+  "findNodeSubtitle": "Looks on this phone's Wi-Fi and hotspot",
+  "scanEmptyHelp": "Nothing found. Turn on the phone hotspot named FarmLens (password 00000000), power the Pi and wait about a minute for it to join.",
+  "orEnterManually": "or enter manually",
+  "manualConnection": "Manual Connection",
+  "deviceHostLabel": "Device IP Address or Hostname",
+  "deviceHostHint": "Node IP address or {hostname}",
+  "@deviceHostHint": {
+    "placeholders": {
+      "hostname": {"type": "String"}
+    }
+  },
+  "portLabel": "Port",
+  "portHelper": "The Raspberry Pi node serves the API on port 8000",
+  "apiKeyLabel": "API key (optional)",
+  "apiKeyHint": "Only if API_KEY is set on the node",
+  "connectButton": "Connect",
+  "connectArrow": "Connect →",
+  "recentLabel": "Recent:",
+  "errInvalidIpv4": "Enter a valid IPv4 address",
+  "errInvalidPort": "Enter a valid port (1–65535)",
+  "errNoNodeFound": "No node found. Check the hotspot is named FarmLens with password 00000000 and the Pi is powered on, then try again.",
+  "errSameNetwork": "Check the phone and the node are on the same network",
+  "errTimeout": "Node not responding after {seconds} seconds",
+  "@errTimeout": {
+    "placeholders": {
+      "seconds": {"type": "int"}
+    }
+  },
+  "errLocalReach": "Could not reach {host}. Check the node is on the same network, or use its IP address",
+  "@errLocalReach": {
+    "placeholders": {
+      "host": {"type": "String"}
+    }
+  },
+  "errGenericConnect": "Could not connect to device",
+
+  "statusConnected": "Connected",
+  "statusOffline": "Offline",
+  "statusConnecting": "Connecting to node…",
+  "nodeOfflineTitle": "Node offline",
+  "nodeOfflineSubtitle": "Could not reach the FarmLens node",
+  "retry": "Retry",
+  "refresh": "Refresh",
+  "prototypeAiBadge": "Prototype AI",
+  "scanNow": "Scan Now",
+  "scanningNow": "Scanning…",
+  "scanComplete": "Scan completed",
+  "scanFailed": "Scan failed: check node connection",
+  "aiDetection": "AI Detection",
+  "confidenceLabel": "Confidence",
+  "fusionBreakdown": "Fusion Breakdown",
+  "cvLabel": "Cv (Visual)",
+  "csLabel": "Cs (Soil Stress)",
+  "ccombinedLabel": "Ccombined",
+  "thresholdLabel": "Threshold θ: {theta}",
+  "@thresholdLabel": {
+    "placeholders": {
+      "theta": {"type": "String"}
+    }
+  },
+  "alertBadge": "ALERT",
+  "normalBadge": "NORMAL",
+  "watchBadge": "WATCH",
+  "soilMoisture": "Soil Moisture",
+  "waterLevel": "Water Level",
+  "stressWarning": "Stress",
+  "optimalStatus": "Optimal",
+  "sourceEsp32": "ESP32",
+  "sourceSim": "SIM",
+  "sourceNone": "NONE",
+  "cycleInfo": "Cycle Info",
+  "cycleIdLabel": "Cycle ID",
+  "nodeLabel": "Node",
+  "updatedLabel": "Updated",
+  "clinicalGuidance": "Field Guidance",
+  "alertPrefix": "Alert: {label}",
+  "@alertPrefix": {
+    "placeholders": {
+      "label": {"type": "String"}
+    }
+  },
+  "hotspotLabel": "Hotspot",
+
+  "cameraFeedTitle": "Camera Feed",
+  "liveStream": "Live stream",
+  "snapshotView": "Snapshot view",
+  "connectingDots": "Connecting…",
+  "reconnect": "Reconnect",
+  "captureAnalyzeNow": "Capture & Analyze Now",
+  "testPhotoGallery": "Test Photo from Gallery",
+  "uploadingAnalyzing": "Analyzing photo…",
+  "notConnected": "Not connected",
+  "connectNodeFirst": "Connect to the node first",
+  "noCameraSignal": "No camera signal",
+  "checkNodeRetrying": "Check the node is on, retrying…",
+  "cameraInfo": "Camera Info",
+  "sourceLabel": "Source",
+  "cameraLabel": "Camera",
+  "lastFrameLabel": "Last frame",
+  "simulatedFrames": "Simulated frames",
+  "everyFiveSec": "every 5 s",
+  "fpsUnit": "{fps} fps",
+  "@fpsUnit": {
+    "placeholders": {
+      "fps": {"type": "int"}
+    }
+  },
+  "secondsAgo": "{sec}s ago",
+  "@secondsAgo": {
+    "placeholders": {
+      "sec": {"type": "int"}
+    }
+  },
+  "minutesAgo": "{min}m ago",
+  "@minutesAgo": {
+    "placeholders": {
+      "min": {"type": "int"}
+    }
+  },
+  "hoursAgo": "{hr}h ago",
+  "@hoursAgo": {
+    "placeholders": {
+      "hr": {"type": "int"}
+    }
+  },
+  "justNow": "just now",
+  "never": "never",
+
+  "alertFeedTitle": "Alert Feed",
+  "filterAll": "All",
+  "filterHigh": "High",
+  "filterToday": "Today",
+  "noAlertsToday": "No alerts today",
+  "allCropsHealthy": "All crops are healthy",
+  "speakAlert": "Play voiceover",
+
+  "traceabilityLog": "Traceability Log",
+  "exportLabel": "Export",
+  "noLogsToExport": "No logs to export",
+  "logExported": "Log exported",
+  "noCyclesLogged": "No cycles logged yet\nWaiting for FarmLens node",
+  "logSummary": "{count} cycles · {alerts} alerts · Last {ago}",
+  "@logSummary": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "alerts": {"type": "int"},
+      "ago": {"type": "String"}
+    }
+  },
+  "trendTitle": "Moisture & Risk Trend",
+  "detectionDetails": "Detection Details",
+  "cycleNotFound": "Cycle not found",
+  "sectionDetection": "Detection",
+  "sectionSensors": "Sensors",
+  "sectionFusion": "Fusion",
+  "sectionPredictions": "Top Model Predictions",
+  "sectionTraceability": "Traceability",
+  "classLabel": "Class",
+  "diseaseScoreCv": "Disease score (Cv)",
+  "alertLabel": "Alert",
+  "yes": "Yes",
+  "no": "No",
+  "moistureStress": "Moisture Stress",
+  "waterStress": "Water Stress",
+  "csScore": "Cs Score",
+  "w1Current": "w1 (current setting)",
+  "w2Current": "w2 (current setting)",
+  "timestampLabel": "Timestamp",
+  "noImageStored": "No image stored for this cycle",
+  "pinchToZoom": "Pinch to zoom",
+
+  "settingsTitle": "Settings",
+  "sectionAppearanceLanguage": "Language & Appearance",
+  "languageLabel": "Language",
+  "langEnglish": "English",
+  "langArabic": "العربية",
+  "themeLabel": "Theme",
+  "themeLight": "Field Light",
+  "themeDark": "Showcase Dark",
+  "sectionVoiceover": "Offline Voiceover",
+  "autoSpeakAlerts": "Auto-speak alerts",
+  "autoSpeakSubtitle": "Automatically reads guidance on new alerts",
+  "voiceSpeed": "Voice speed",
+  "testArabicVoice": "Test Arabic Voice",
+  "voiceoverPlay": "Listen",
+  "voiceoverPause": "Stop",
+  "voiceoverSourcePi": "Pi Piper",
+  "voiceoverSourceAsset": "Bundled",
+  "voiceoverSourceDevice": "Device TTS",
+  "sectionNodeConnection": "Node Connection",
+  "deviceLabel": "Device",
+  "notConfigured": "Not configured",
+  "change": "Change",
+  "test": "Test",
+  "connectedToNode": "Connected to node {nodeId}",
+  "@connectedToNode": {
+    "placeholders": {
+      "nodeId": {"type": "String"}
+    }
+  },
+  "nodeNotResponding": "Node not responding",
+  "aiEngineLabel": "AI Engine",
+  "cameraBackendLabel": "Camera Backend",
+  "piperTtsLabel": "Offline Piper TTS",
+  "available": "Available",
+  "fallbackLocal": "Phone fallback",
+  "sectionFusionWeights": "Fusion Weights",
+  "visualWeightW1": "Visual weight (w1)",
+  "soilWeightSummary": "Soil weight (w2): {w2} (1 - w1)",
+  "@soilWeightSummary": {
+    "placeholders": {
+      "w2": {"type": "String"}
+    }
+  },
+  "alertThresholdTheta": "Alert threshold (θ)",
+  "alertThresholdSummary": "Alert fires when Ccombined > {theta}",
+  "@alertThresholdSummary": {
+    "placeholders": {
+      "theta": {"type": "String"}
+    }
+  },
+  "cropTypeLabel": "Crop Type",
+  "cropTomato": "Tomato",
+  "cropStrawberry": "Strawberry",
+  "cropMango": "Mango",
+  "cropPepper": "Pepper",
+  "cropGrape": "Grape",
+  "cropOther": "Other",
+  "settingsSaved": "Settings saved",
+  "settingsSaveFailed": "Failed to save: node unreachable or API key rejected",
+  "sectionAbout": "About",
+  "aboutVersion": "FarmLens 0.2.0",
+  "aboutDescription": "Crop health monitoring prototype. Offline edge vision, soil fusion, and Arabic voiceover.",
+  "aboutOrg": "VINEX",
+
+  "clsNone": "No Detection",
+  "clsUnknown": "Potential Plant Condition",
+  "clsTomatoLateBlight": "Tomato: Late Blight",
+  "clsTomatoEarlyBlight": "Tomato: Early Blight",
+  "clsStrawberryLeafScorch": "Strawberry: Leaf Scorch",
+  "clsPepperBacterialSpot": "Pepper: Bacterial Spot",
+  "clsTomatoBacterialSpot": "Tomato: Bacterial Spot",
+  "clsTomatoLeafMold": "Tomato: Leaf Mold",
+  "clsTomatoSeptoriaLeafSpot": "Tomato: Septoria Leaf Spot",
+  "clsTomatoSpiderMites": "Tomato: Spider Mites",
+  "clsTomatoTargetSpot": "Tomato: Target Spot",
+  "clsTomatoYellowLeafCurlVirus": "Tomato: Yellow Leaf Curl Virus",
+  "clsTomatoMosaicVirus": "Tomato: Mosaic Virus",
+  "clsTomatoHealthy": "Tomato: Healthy",
+  "clsStrawberryHealthy": "Strawberry: Healthy",
+  "clsPepperHealthy": "Pepper: Healthy",
+  "clsGrapeBlackRot": "Grape: Black Rot",
+  "clsGrapeEsca": "Grape: Esca",
+  "clsGrapeLeafBlight": "Grape: Leaf Blight",
+  "clsGrapeHealthy": "Grape: Healthy",
+  "clsLeafHealthy": "Leaf: Healthy",
+  "clsLeafChlorosis": "Leaf: Chlorosis (Yellowing)",
+  "clsLeafNecrosis": "Leaf: Necrosis",
+  "clsLeafSpotBlight": "Leaf: Spot / Blight",
+
+  "aiModeMock": "Mock",
+  "aiModeHeuristic": "OpenCV Heuristic",
+  "aiModeTflite": "TFLite Edge AI",
+  "aiModeAuto": "Auto",
+
+  "diagCombinedStress": "Combined Visual & Water Stress",
+  "diagBioticConcern": "Visual / Foliar Concern",
+  "diagWaterStress": "Soil Water Stress",
+  "diagReservoirLow": "Water Tank Low",
+  "diagMonitorAlert": "Monitor Threshold Exceeded",
+  "diagHealthy": "Healthy Crop"
+}

@@ -1,0 +1,107 @@
+{
+  "_comment": "Exact Whisper-verified keep intervals [startSec, endSec] + natural tempo (<=1.08x) to fit each standalone video strictly <= 120.0s.",
+  "hardCapSec": 120.0,
+  "crossfadeSec": 0.03,
+  "autoTrimLeadTrailSilence": true,
+  "maxInternalPauseSec": 0.25,
+  "clips": {
+    "v1_s1": {
+      "keep": [
+        [1.80, 10.25],
+        [12.50, 15.10],
+        [19.70, 23.10],
+        [27.64, 31.29],
+        [31.89, 35.34],
+        [35.89, 43.99],
+        [44.54, 46.19]
+      ],
+      "atempo": 1.12,
+      "tightenPauses": false
+    },
+    "v1_s2_peshoy": {
+      "keep": [
+        [0.00, 24.35],
+        [25.60, 31.30]
+      ],
+      "atempo": 1.12,
+      "tightenPauses": false
+    },
+    "v1_s3": {
+      "keep": [
+        [8.05, 17.55],
+        [21.80, 33.15],
+        [33.85, 39.85]
+      ],
+      "atempo": 1.12,
+      "tightenPauses": false
+    },
+    "v1_s4_peshoy": {
+      "keep": [
+        [1.00, 11.50],
+        [27.14, 32.45],
+        [32.80, 34.80],
+        [38.45, 43.15]
+      ],
+      "atempo": 1.12,
+      "tightenPauses": false
+    },
+    "v1_s5": {
+      "keep": [
+        [5.45, 14.55]
+      ],
+      "atempo": 1.06,
+      "tightenPauses": false
+    },
+    "v1_s6_peshoy": {
+      "keep": [
+        [1.15, 8.85]
+      ],
+      "atempo": 1.04,
+      "tightenPauses": false
+    },
+    "v1_s7": {
+      "keep": [
+        [1.80, 6.75]
+      ],
+      "atempo": 1.05,
+      "tightenPauses": false
+    },
+    "v2_s1": {
+      "keep": [
+        [1.80, 7.80],
+        [12.68, 16.73]
+      ],
+      "atempo": 1.0,
+      "tightenPauses": false
+    },
+    "v2_peshoy": {
+      "keep": [
+        [1.00, 3.15],
+        [4.20, 32.00]
+      ],
+      "atempo": 1.0,
+      "tightenPauses": true
+    },
+    "v2_s3": {
+      "keep": [
+        [6.65, 11.45],
+        [16.40, 23.75],
+        [32.80, 51.90]
+      ],
+      "atempo": 1.0,
+      "tightenPauses": false
+    },
+    "v2_s4": {
+      "keep": [
+        [0.90, 23.30],
+        [35.25, 45.80],
+        [65.80, 72.85],
+        [86.80, 91.75]
+      ],
+      "atempo": 1.0,
+      "tightenPauses": false,
+      "piperInjectAtSec": 25.50,
+      "piperFile": "media/processed/piper_demo_48k.wav"
+    }
+  }
+}

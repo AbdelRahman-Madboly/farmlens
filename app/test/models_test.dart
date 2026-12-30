@@ -149,5 +149,58 @@ void main() {
               .simulated,
           isFalse);
     });
+
+    test('parses v0.3 AI, labels and Piper TTS status fields', () {
+      final s = NodeStatus.fromJson({
+        'node_id': 'FL-001',
+        'mode': 'HEURISTIC',
+        'ai_mode': 'heuristic',
+        'ai_requested_mode': 'auto',
+        'has_tflite_model': true,
+        'labels_count': 18,
+        'tts_piper_available': true,
+      });
+      expect(s.aiMode, 'heuristic');
+      expect(s.aiRequestedMode, 'auto');
+      expect(s.hasTfliteModel, isTrue);
+      expect(s.labelsCount, 18);
+      expect(s.ttsPiperAvailable, isTrue);
+    });
+  });
+
+  group('v0.3 bilingual speech and predictions', () {
+    test('LiveData and CycleLog parse and round-trip predictions and speech', () {
+      final raw = {
+        ...nodeCycleJson(),
+        'ai_mode': 'heuristic',
+        'latency_ms': 12.4,
+        'scan_source': 'manual',
+        'diagnosis_code': 'COMBINED_STRESS',
+        'guidance_ar': 'تَنْبِيه',
+        'guidance_en': 'Alert',
+        'speech_text_ar': 'تَنْبِيه. رُطُوبَة التُّرْبَة عشرون بِالمِائَة.',
+        'speech_text_en': 'Alert. Moisture is 20 percent.',
+        'top_predictions': [
+          {'class': 'Tomato_Late_blight', 'prob': 0.72},
+          {'class': 'Tomato_Early_blight', 'prob': 0.18},
+        ],
+      };
+
+      final live = LiveData.fromJson(raw);
+      expect(live.aiMode, 'heuristic');
+      expect(live.latencyMs, closeTo(12.4, 1e-6));
+      expect(live.scanSource, 'manual');
+      expect(live.diagnosisCode, 'COMBINED_STRESS');
+      expect(live.guidanceForLocale('ar'), 'تَنْبِيه');
+      expect(live.speechTextForLocale('en'), 'Alert. Moisture is 20 percent.');
+      expect(live.topPredictions, hasLength(2));
+      expect(live.topPredictions.first.className, 'Tomato_Late_blight');
+
+      final log = CycleLog.fromLiveData(live);
+      final again = CycleLog.fromJson(log.toJson());
+      expect(again.diagnosisCode, 'COMBINED_STRESS');
+      expect(again.speechTextAr, live.speechTextAr);
+      expect(again.topPredictions.last.prob, closeTo(0.18, 1e-6));
+    });
   });
 }

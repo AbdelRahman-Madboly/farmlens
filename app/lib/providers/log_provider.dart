@@ -27,6 +27,7 @@ class LogProvider extends ChangeNotifier {
   CycleLog? byId(String id) => _cycles.where((c) => c.id == id).firstOrNull;
 
   void addCycle(CycleLog c) {
+    _cycles.removeWhere((existing) => existing.id == c.id);
     _cycles.insert(0, c);
     if (_cycles.length > 200) _cycles.removeLast();
     notifyListeners();

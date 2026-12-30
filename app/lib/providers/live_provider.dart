@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import '../models/live_data.dart';
-import '../models/cycle_log.dart';
-import '../services/api_service.dart';
 import '../constants.dart';
+import '../models/cycle_log.dart';
+import '../models/live_data.dart';
+import '../services/api_service.dart';
 
 /// True when [data] is a new cycle (not the one already seen) that raised
 /// an alert. Polling every 5 s sees the same 30 s cycle several times, so
@@ -26,12 +26,14 @@ class LiveProvider extends ChangeNotifier {
   Timer? _timer;
   int _consecutiveErrors = 0;
   bool _isOffline = false;
+  bool _isScanning = false;
 
   LiveData get latest => _latest;
   List<CycleLog> get alerts => List.unmodifiable(_alerts);
   int get unreadAlertCount => _unreadAlertCount;
   bool get isOffline => _isOffline;
   bool get isPolling => _timer != null;
+  bool get isScanning => _isScanning;
 
   void markAlertsRead() {
     _unreadAlertCount = 0;
@@ -63,6 +65,48 @@ class LiveProvider extends ChangeNotifier {
       _consecutiveErrors = 0;
       _isOffline = false;
       handleLiveData(data);
+    }
+  }
+
+  /// Triggers an immediate on-demand scan via POST /api/scan.
+  Future<LiveData?> scanNow(ApiService api) async {
+    if (_isScanning) return null;
+    _isScanning = true;
+    notifyListeners();
+    try {
+      final result = await api.triggerScan();
+      if (result != null) {
+        _consecutiveErrors = 0;
+        _isOffline = false;
+        handleLiveData(result);
+      }
+      return result;
+    } finally {
+      _isScanning = false;
+      notifyListeners();
+    }
+  }
+
+  /// Uploads an image via POST /api/scan/upload and applies its result immediately.
+  Future<LiveData?> uploadScan(
+    ApiService api,
+    Uint8List imageBytes, {
+    String filename = 'leaf.jpg',
+  }) async {
+    if (_isScanning) return null;
+    _isScanning = true;
+    notifyListeners();
+    try {
+      final result = await api.uploadAndScan(imageBytes, filename: filename);
+      if (result != null) {
+        _consecutiveErrors = 0;
+        _isOffline = false;
+        handleLiveData(result);
+      }
+      return result;
+    } finally {
+      _isScanning = false;
+      notifyListeners();
     }
   }
 

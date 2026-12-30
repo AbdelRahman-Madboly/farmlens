@@ -13,6 +13,7 @@ node/rpi/start.sh
 node/rpi/logs/images/*.jpg
 node/rpi/logs/images/*.png
 !node/rpi/logs/images/.gitkeep
+node/rpi/logs/tts_cache/*.wav
 node/rpi/models/*.tflite
 !node/rpi/models/.gitkeep
 
@@ -30,3 +31,13 @@ node/firmware/include/secrets.h
 
 # Local tool output
 .playwright-mcp/
+
+# Video Studio (Remotion)
+video-studio/node_modules/
+video-studio/out/
+video-studio/media/processed/
+video-studio/media/analysis/
+video-studio/media/raw/*/*.mp4
+video-studio/media/music/*.mp3
+video-studio/public/media
+video-studio/public/sfx/*.wav

@@ -3,15 +3,15 @@
 ## Components
 
 ```
-+------------------+  POST /api/sensor   +-------------------+   REST, port 8000   +-------------+
-| node/firmware    | ------------------> | node/rpi          | <-----------------> | app         |
-| ESP32 bridge     |  every 5 s          | FastAPI server    |                     | Flutter     |
-| (optional)       |                     | + web dashboard   |                     |             |
-+------------------+                     +-------------------+                     +-------------+
++------------------+  POST /api/sensor   +-------------------+   REST + MJPEG (:8000)   +--------------------+
+| node/firmware    | ------------------> | node/rpi          | <----------------------> | app (Flutter)      |
+| ESP32 bridge     |  every 5 s          | FastAPI server    |                          | Bilingual AR / EN  |
+| (optional)       |                     | AI + Fusion + TTS |                          | Light / Dark + TTS |
++------------------+                     +-------------------+                          +--------------------+
 ```
 
-The ESP32 is optional. With `SENSOR_MODE=mock` (the default) the Pi server
-generates its own readings and the whole system runs on one computer.
+The ESP32 is optional. With `SENSOR_MODE=mock` (default), the Pi node generates
+smooth simulated readings and the whole stack runs standalone on one device.
 
 ## Data flow inside `node/rpi`
 
@@ -20,42 +20,38 @@ SENSOR_MODE=mock:  mock_sensor.py thread  --+
                                             +--> fusion.update_sensor(reading, source)
 SENSOR_MODE=esp32: POST /api/sensor -------+         (lock-protected store)
                                                           |
-main.py cycle loop, every CYCLE_INTERVAL_S:               v
-  camera.capture() -> inference.run() -> fusion.compute() -> camera.draw_overlay()
-                                                          |
-                                     logger.save_cycle() (SQLite) + JPEG per cycle
-                                                          |
-                                     api.update_latest() -> GET /api/live, /api/logs
+Trigger: 30 s cycle loop OR POST /api/scan OR /upload     v
+  camera.capture() / uploaded image
+    -> InferenceEngine.run() (tflite -> heuristic -> mock)
+    -> fusion.compute(cv, cs)
+    -> arabic_speech.diagnose_and_guide(cycle)
+    -> camera.draw_overlay() -> logger.save_cycle() (SQLite + JPEG)
+    -> api.update_latest()   -> GET /api/live, /api/logs, POST /api/tts (Piper WAV)
 ```
 
-`fusion.update_sensor()` is the single entry point for readings. Each reading
-is tagged with its source (`mock` or `esp32`), and `GET /api/status` only
-reports `esp32_connected: true` for real ESP32 posts.
+All cycle runs acquire `_cycle_lock` so background 30 s cycles and immediate
+`POST /api/scan` or `POST /api/scan/upload` requests never corrupt state.
 
 ## Modes
 
 | Setting | Default | Options | Notes |
 |---|---|---|---|
-| `SENSOR_MODE` | `mock` | `mock`, `esp32` | `mock` runs `mock_sensor.py`: moisture 20-80 % on a 300 s sine, water 20-70 % on a 240 s sine, plus small noise. Same curves as the firmware's `lib/sensor_model`. |
-| `AI_MODE` | `mock` | `mock`, `tflite` | `mock` is a random walk of the disease score. `tflite` loads a classifier from `models/`; if the file, the runtime or the expected `[1, N]` output is missing it logs why and falls back to `mock`. No trained model is shipped. |
-| `CAMERA_BACKEND` | `mock` | `mock`, `picamera2`, `opencv` | `mock` draws a synthetic leaf labelled "SIMULATED FRAME". |
+| `SENSOR_MODE` | `mock` | `mock`, `esp32` | `mock` runs `mock_sensor.py`: moisture 20–80 % on a 300 s sine, water 20–70 % on a 240 s sine. |
+| `AI_MODE` | `mock` | `mock`, `heuristic`, `tflite`, `auto` | `heuristic` runs fast (<30 ms) OpenCV HSV/Lab green, chlorosis & necrosis scoring; `tflite` runs quantized/float models with `models/labels.txt`; `auto` tries `tflite` and falls back to `heuristic`, then `mock`. |
+| `AI_INPUT_NORM` | `auto` | `auto`, `0_1`, `-1_1` | Input tensor normalization for float TFLite models (quantized `uint8`/`int8` models adapt automatically). |
+| `CAMERA_BACKEND` | `mock` | `auto`, `mock`, `picamera2`, `opencv` | `auto` probes CSI `picamera2` -> USB `opencv` -> synthetic `mock` frame. |
 
-In mock inference mode the overlay draws a fixed placeholder box labelled
-"MOCK MODE". It is not a detection. The TFLite path is a whole-image
-classifier and draws no box.
+## Visual score Cv & Clinical Guidance
 
-## Visual score Cv
+`InferenceEngine.run()` returns `(label, cv, latency_ms, top_predictions)`, where `cv` is a disease/stress score in `[0, 1]` and `top_predictions` lists up to the top 3 `{class, prob}` items:
 
-`InferenceEngine.run()` returns `(label, cv, latency_ms)`, where `cv` is a
-disease score in [0, 1]:
-
-| Model output | Label | cv |
+| Outcome | `detection_class` | `cv` |
 |---|---|---|
-| Top class is a disease, probability p | that class | p |
-| Top class is healthy, probability p | that class | 1 - p |
-| Top probability below `CONFIDENCE_THRESHOLD` | `none` | 0 |
+| Top class is a disease (`prob >= CONFIDENCE_THRESHOLD`) | that class | `prob` |
+| Top class is healthy (`*healthy*`, `prob >= CONFIDENCE_THRESHOLD`) | that class | `1 - prob` |
+| Top probability below `CONFIDENCE_THRESHOLD` | `none` | `0.0` |
 
-Logits are passed through softmax; quantised outputs are dequantised.
+`arabic_speech.diagnose_and_guide(cycle)` combines `cv`, `cs`, `moisture_stress`, and `water_stress` to emit `diagnosis_code` (`HEALTHY`, `BIOTIC_CONCERN`, `WATER_STRESS`, `COMBINED_STRESS`, `RESERVOIR_LOW`), bilingual field guidance (`guidance_ar`, `guidance_en`), and speech-normalized text (`speech_text_ar`, `speech_text_en`) with Arabic diacritics and spoken numbers.
 
 ## Fusion formula
 
@@ -67,44 +63,46 @@ Ccombined       = clamp(w1 * Cv + w2 * Cs, 0, 1)      defaults w1 = 0.6, w2 = 0.
 Alert           = Ccombined > theta                    default theta = 0.5
 ```
 
-`w1`, `w2`, `theta` and `crop_type` can be changed at runtime with
-`POST /api/settings`. The values are prototype defaults, not tuned against data.
+`w1`, `w2`, `theta`, and `crop_type` can be updated at runtime via `POST /api/settings`.
 
 ## API contract
 
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/` | Web dashboard |
-| GET | `/api/status` | `service: farmlens` (used by app discovery), node id and name, version, `stream`, `ai_mode`, `sensor_mode`, `simulated`, uptime, cycle count, ESP32 and camera state, `auth_required` |
-| POST | `/api/sensor` | Sensor reading from the ESP32. Validated; needs `X-API-Key` if `API_KEY` is set |
-| GET | `/api/live` | Latest cycle (see `schema.CycleResult`). Before the first cycle: current sensor values and `detection_class: "none"` |
-| GET | `/api/logs?limit=50` | Cycle history, newest first, limit clamped to 1-200 |
-| GET | `/api/image/{cycle_id}` | JPEG for a cycle; 400 for a malformed id, 404 if missing |
+| GET | `/api/status` | Service identity (`service: farmlens`), node id/name, version, `ai_mode`, `ai_requested_mode`, `has_tflite_model`, `labels_count`, `tts_piper_available`, `camera_backend`, `esp32_connected`, `auth_required` |
+| POST | `/api/sensor` | Sensor reading from ESP32 (`X-API-Key` if configured) |
+| GET | `/api/live` | Latest cycle (`schema.CycleResult`), including `top_predictions`, `diagnosis_code`, `guidance_ar/en`, `speech_text_ar/en` |
+| POST | `/api/scan` | Trigger an immediate camera capture + inference + fusion cycle (`scan_source: "manual"`) |
+| POST | `/api/scan/upload` | Analyze an uploaded JPEG/PNG image (`multipart/form-data` or raw bytes) (`scan_source: "upload"`) |
+| GET | `/api/logs?limit=50` | Cycle history, newest first, limit clamped to 1–200 |
+| GET | `/api/image/{cycle_id}` | JPEG for a cycle; 400 for malformed id, 404 if missing |
 | GET | `/api/snapshot` | Fresh camera frame as JPEG |
-| GET | `/api/stream` | Live MJPEG stream (`multipart/x-mixed-replace`), `STREAM_FPS` frames per second (default 10). Optional `fps` and `frames` query parameters |
+| GET | `/api/stream` | Live MJPEG stream (`multipart/x-mixed-replace`), `STREAM_FPS` (default 10) |
 | GET | `/api/settings` | Fusion weights and crop type |
-| POST | `/api/settings` | Partial update of `w1`, `w2`, `theta` (0-1) and `crop_type`. Needs `X-API-Key` if set |
+| POST | `/api/settings` | Partial update of `w1`, `w2`, `theta` (0–1) and `crop_type` (`X-API-Key` if configured) |
+| POST | `/api/tts` | Offline Piper Arabic/English synthesis (`{"text", "lang"}`) returning cached `audio/wav`, or `501` if Piper/voice model is not installed |
 
-The cycle payload is documented field by field in `node/rpi/schema.py`.
+All cycle response fields are backward-compatible and documented in `node/rpi/schema.py`.
 
-## App structure
+## App structure (`app/`)
 
 ```
-ApiService (HTTP, injectable client, optional X-API-Key)
+ApiService (http, optional X-API-Key, timeout guards)
    |
-   +-- ConnectionProvider   GET /api/status on connect
-   +-- LiveProvider         polls /api/live every 5 s, de-duplicates alerts by
-   |                        cycle id, marks the node offline after 3 failed polls
-   +-- LogProvider          loads /api/logs when the Log tab opens
-   +-- SettingsProvider     node address, API key, fusion settings
-   |
-Screens: Dashboard, Camera, Alerts, Log, Log detail, Settings, Connect
+   +-- ConnectionProvider   GET /api/status on connect + node discovery
+   +-- LiveProvider         polls /api/live every 5 s, triggerScan, uploadScan, unread alert counter
+   +-- LogProvider          loads /api/logs, feeds TrendSparkline + LogDetailScreen
+   +-- SettingsProvider     node URL, API key, locale (ar/en), themeMode (light/dark), TTS preferences, fusion settings
+   +-- VoiceoverProvider    3-layer offline TTS stack (Pi Piper WAV -> bundled AR cues -> flutter_tts)
+
+Screens: Splash, Connection, Dashboard, Camera, Alerts, Log, LogDetail, Settings
 ```
 
-## Firmware structure
+## Firmware structure (`node/firmware/`)
 
 | File | Role |
 |---|---|
-| `lib/sensor_model/sensor_model.h` | Pure logic: mock curves, ADC to percent conversion, stress flags, Cs. No Arduino headers, so it is unit-tested on the host. |
-| `src/main.cpp` | WiFi, LED, JSON and HTTP POST to the Pi every 5 s. |
-| `include/secrets.h` | WiFi credentials, Pi address, node id, API key. Gitignored; copy from `secrets.h.example`. |
+| `lib/sensor_model/sensor_model.h` | Pure logic: mock curves, ADC to percent conversion, stress flags, `Cs`. Host unit-tested (`pio test -e native`). |
+| `src/main.cpp` | Wi-Fi, LED, JSON and HTTP POST to the Pi every 5 s. |
+| `include/secrets.h` | Wi-Fi credentials, Pi address, node id, API key (gitignored; copy from `secrets.h.example`). |

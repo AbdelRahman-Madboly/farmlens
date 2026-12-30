@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/disease_l10n.dart';
 import '../models/fusion_settings.dart';
 import '../providers/connection_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/voiceover_provider.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
 
@@ -17,14 +20,15 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   double _w1 = 0.6;
   double _theta = 0.5;
-  String _cropType = 'Tomato';
+  String _cropType = 'tomato';
 
-  static const List<String> _crops = [
-    'Tomato',
-    'Strawberry',
-    'Mango',
-    'Pepper',
-    'Other',
+  static const List<String> _cropKeys = [
+    'tomato',
+    'strawberry',
+    'mango',
+    'pepper',
+    'grape',
+    'other',
   ];
 
   @override
@@ -34,169 +38,337 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Provider.of<SettingsProvider>(context, listen: false).fusionSettings;
     _w1 = fs.w1;
     _theta = fs.theta;
-    _cropType = _capitalize(fs.cropType);
+    _cropType = fs.cropType.toLowerCase();
   }
 
-  String _capitalize(String s) =>
-      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+  String _localizedCrop(AppLocalizations l10n, String key) {
+    switch (key) {
+      case 'tomato':
+        return l10n.cropTomato;
+      case 'strawberry':
+        return l10n.cropStrawberry;
+      case 'mango':
+        return l10n.cropMango;
+      case 'pepper':
+        return l10n.cropPepper;
+      case 'grape':
+        return l10n.cropGrape;
+      default:
+        return l10n.cropOther;
+    }
+  }
 
   ApiService _api(BuildContext context) =>
       Provider.of<SettingsProvider>(context, listen: false).api();
 
   Future<void> _postSettings() async {
-    final settings =
-        Provider.of<SettingsProvider>(context, listen: false);
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
     final fs = FusionSettings(
       w1: _w1,
       w2: double.parse((1.0 - _w1).toStringAsFixed(2)),
       theta: _theta,
-      cropType: _cropType.toLowerCase(),
+      cropType: _cropType,
     );
     final ok = await _api(context).postSettings(fs);
     if (!mounted) return;
     if (ok) {
       settings.updateFusionSettings(fs);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Settings saved'),
-          backgroundColor: FarmLensColors.primary,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
+        SnackBar(content: Text(l10n.settingsSaved), backgroundColor: p.primary),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Failed to save: node unreachable or API key rejected'),
-          backgroundColor: FarmLensColors.alert,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          content: Text(l10n.settingsSaveFailed),
+          backgroundColor: p.alert,
         ),
       );
     }
   }
 
   Future<void> _testConnection() async {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
     final status = await _api(context).getStatus();
     if (!mounted) return;
     if (status != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Connected to node ${status.nodeId}'),
-          backgroundColor: FarmLensColors.primary,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          content: Text(l10n.connectedToNode(status.nodeId)),
+          backgroundColor: p.primary,
         ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Node not responding'),
-          backgroundColor: FarmLensColors.alert,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          content: Text(l10n.nodeNotResponding),
+          backgroundColor: p.alert,
         ),
       );
     }
   }
 
+  Future<void> _testArabicVoice() async {
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    final voiceover = Provider.of<VoiceoverProvider>(context, listen: false);
+    await voiceover.speakText(
+      text: 'تَنْبِيه تَجْرِيبِي. رُطُوبَة التُّرْبَة سِتُّونَ بِالمِائَة. الأَوْرَاقُ سَلِيمَة.',
+      lang: 'ar',
+      api: settings.isConfigured ? settings.api() : null,
+      cycleId: 'test-arabic-voice',
+      cueAsset: 'audio/ar/healthy.wav',
+      rate: settings.ttsRate,
+      toggleIfSame: false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
     final settings = Provider.of<SettingsProvider>(context);
     final conn = Provider.of<ConnectionProvider>(context);
+    final voiceover = Provider.of<VoiceoverProvider>(context);
+    final status = conn.nodeStatus;
 
     return Scaffold(
-      backgroundColor: FarmLensColors.background,
+      backgroundColor: p.surface,
       body: SafeArea(
         child: Column(
           children: [
-            // ── App Bar ──────────────────────────────────
             Container(
-              color: FarmLensColors.card,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: const Align(
-                alignment: Alignment.centerLeft,
+              color: p.card,
+              padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 16, vertical: 14),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  'Settings',
+                  l10n.settingsTitle,
                   style: TextStyle(
                     fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: FarmLensColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
                   ),
                 ),
               ),
             ),
-            const Divider(
-                height: 0.5, thickness: 0.5, color: FarmLensColors.border),
+            Divider(height: 1, thickness: 1, color: p.border),
 
-            // ── Scrollable body ──────────────────────────
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // ── Section 1: Node Connection ───────
-                    const _SectionHeader('Node Connection'),
+                    // ── Language & Appearance ─────────────
+                    _SectionHeader(l10n.sectionAppearanceLanguage),
                     _SettingsCard(
                       children: [
-                        // Device URL row
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [
+                            Text(
+                              l10n.languageLabel,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            _SegmentedChoice(
+                              leftLabel: l10n.langEnglish,
+                              rightLabel: l10n.langArabic,
+                              rightSelected: settings.isArabic,
+                              onLeft: () =>
+                                  settings.setLocale(const Locale('en')),
+                              onRight: () =>
+                                  settings.setLocale(const Locale('ar')),
+                            ),
+                          ],
+                        ),
+                        const _CardDivider(),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [
+                            Text(
+                              l10n.themeLabel,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            _SegmentedChoice(
+                              leftLabel: l10n.themeLight,
+                              rightLabel: l10n.themeDark,
+                              rightSelected: settings.isDarkMode,
+                              onLeft: () =>
+                                  settings.setThemeMode(ThemeMode.light),
+                              onRight: () =>
+                                  settings.setThemeMode(ThemeMode.dark),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+
+                    // ── Offline Voiceover ─────────────────
+                    _SectionHeader(l10n.sectionVoiceover),
+                    _SettingsCard(
+                      children: [
                         Row(
                           children: [
                             Expanded(
                               child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    'Device',
+                                  Text(
+                                    l10n.autoSpeakAlerts,
                                     style: TextStyle(
-                                      fontSize: 11,
-                                      color: FarmLensColors.textSecondary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textPrimary,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    settings.deviceBaseUrl.isEmpty
-                                        ? 'Not configured'
-                                        : settings.deviceBaseUrl,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                      color: FarmLensColors.textPrimary,
+                                    l10n.autoSpeakSubtitle,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Switch(
+                              value: settings.autoSpeakAlerts,
+                              activeThumbColor: p.primary,
+                              onChanged: settings.setAutoSpeakAlerts,
+                            ),
+                          ],
+                        ),
+                        const _CardDivider(),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                l10n.voiceSpeed,
+                                style: TextStyle(
+                                    fontSize: 13, color: p.textPrimary),
+                              ),
+                            ),
+                            Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: Text(
+                                '${settings.ttsRate.toStringAsFixed(2)}x',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: p.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Slider(
+                          value: settings.ttsRate,
+                          min: 0.35,
+                          max: 0.70,
+                          divisions: 7,
+                          activeColor: p.primary,
+                          inactiveColor: p.border,
+                          onChanged: settings.setTtsRate,
+                        ),
+                        const SizedBox(height: 4),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: voiceover.isLoading
+                                ? null
+                                : _testArabicVoice,
+                            icon: Icon(Icons.record_voice_over_rounded,
+                                size: 18, color: p.primary),
+                            label: Text(
+                              l10n.testArabicVoice,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: p.primary,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(44),
+                              side: BorderSide(color: p.primary),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+
+                    // ── Node Connection & AI Engine ───────
+                    _SectionHeader(l10n.sectionNodeConnection),
+                    _SettingsCard(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    l10n.deviceLabel,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Directionality(
+                                    textDirection: TextDirection.ltr,
+                                    child: Text(
+                                      settings.deviceBaseUrl.isEmpty
+                                          ? l10n.notConfigured
+                                          : settings.deviceBaseUrl,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: p.textPrimary,
+                                      ),
+                                      maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ],
                               ),
                             ),
                             TextButton(
                               onPressed: () => context.go('/connect'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: FarmLensColors.primary,
-                                padding: EdgeInsets.zero,
-                                minimumSize: Size.zero,
-                                tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: const Text(
-                                'Change',
+                              child: Text(
+                                l10n.change,
                                 style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.primary,
+                                ),
                               ),
                             ),
                           ],
                         ),
                         const _CardDivider(),
-                        // Connection status row
                         Row(
                           children: [
                             Container(
@@ -204,65 +376,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               height: 8,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: conn.isConnected
-                                    ? FarmLensColors.primary
-                                    : FarmLensColors.alert,
+                                color: conn.isConnected ? p.primary : p.alert,
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              conn.isConnected
-                                  ? 'Connected'
-                                  : 'Not connected',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: FarmLensColors.textPrimary,
+                            Expanded(
+                              child: Text(
+                                conn.isConnected
+                                    ? l10n.statusConnected
+                                    : l10n.notConnected,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: p.textPrimary,
+                                ),
                               ),
                             ),
-                            const Spacer(),
                             TextButton(
                               onPressed: _testConnection,
-                              style: TextButton.styleFrom(
-                                foregroundColor: FarmLensColors.primary,
-                                padding: EdgeInsets.zero,
-                                minimumSize: Size.zero,
-                                tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: const Text(
-                                'Test',
+                              child: Text(
+                                l10n.test,
                                 style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.primary,
+                                ),
                               ),
                             ),
                           ],
                         ),
+                        if (status != null) ...[
+                          const _CardDivider(),
+                          _StatusReadoutRow(
+                            label: l10n.aiEngineLabel,
+                            value: localizeAiMode(l10n, status.aiMode),
+                          ),
+                          const SizedBox(height: 6),
+                          _StatusReadoutRow(
+                            label: l10n.cameraBackendLabel,
+                            value: status.cameraBackend.isEmpty
+                                ? '-'
+                                : status.cameraBackend,
+                          ),
+                          const SizedBox(height: 6),
+                          _StatusReadoutRow(
+                            label: l10n.piperTtsLabel,
+                            value: status.ttsPiperAvailable
+                                ? l10n.available
+                                : l10n.fallbackLocal,
+                          ),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
 
-                    // ── Section 2: Fusion Weights ─────────
-                    const _SectionHeader('Fusion Weights'),
+                    // ── Fusion Weights ────────────────────
+                    _SectionHeader(l10n.sectionFusionWeights),
                     _SettingsCard(
                       children: [
-                        // w1 slider
                         Row(
-                          mainAxisAlignment:
-                              MainAxisAlignment.spaceBetween,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              'Visual weight (w1)',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  color: FarmLensColors.textPrimary),
+                            Expanded(
+                              child: Text(
+                                l10n.visualWeightW1,
+                                style: TextStyle(
+                                    fontSize: 13, color: p.textPrimary),
+                              ),
                             ),
-                            Text(
-                              _w1.toStringAsFixed(2),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: FarmLensColors.primary,
+                            Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: Text(
+                                _w1.toStringAsFixed(2),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: p.primary,
+                                ),
                               ),
                             ),
                           ],
@@ -272,38 +461,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           min: 0.0,
                           max: 1.0,
                           divisions: 20,
-                          activeColor: FarmLensColors.primary,
-                          inactiveColor: FarmLensColors.border,
-                          onChanged: (v) =>
-                              setState(() => _w1 = v),
+                          activeColor: p.primary,
+                          inactiveColor: p.border,
+                          onChanged: (v) => setState(() => _w1 = v),
                           onChangeEnd: (_) => _postSettings(),
                         ),
                         Text(
-                          'Soil weight (w2): ${(1.0 - _w1).toStringAsFixed(2)} (1 - w1)',
-                          style: const TextStyle(
+                          l10n.soilWeightSummary((1.0 - _w1).toStringAsFixed(2)),
+                          style: TextStyle(
                             fontSize: 11,
-                            color: FarmLensColors.textSecondary,
+                            color: p.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 12),
-
-                        // theta slider
                         Row(
-                          mainAxisAlignment:
-                              MainAxisAlignment.spaceBetween,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              'Alert threshold (θ)',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  color: FarmLensColors.textPrimary),
+                            Expanded(
+                              child: Text(
+                                l10n.alertThresholdTheta,
+                                style: TextStyle(
+                                    fontSize: 13, color: p.textPrimary),
+                              ),
                             ),
-                            Text(
-                              _theta.toStringAsFixed(2),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: FarmLensColors.primary,
+                            Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: Text(
+                                _theta.toStringAsFixed(2),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: p.primary,
+                                ),
                               ),
                             ),
                           ],
@@ -313,65 +502,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           min: 0.1,
                           max: 0.9,
                           divisions: 16,
-                          activeColor: FarmLensColors.primary,
-                          inactiveColor: FarmLensColors.border,
-                          onChanged: (v) =>
-                              setState(() => _theta = v),
+                          activeColor: p.primary,
+                          inactiveColor: p.border,
+                          onChanged: (v) => setState(() => _theta = v),
                           onChangeEnd: (_) => _postSettings(),
                         ),
                         Text(
-                          'Alert fires when Ccombined > ${_theta.toStringAsFixed(2)}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: FarmLensColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Crop type
-                        const Text(
-                          'Crop Type',
+                          l10n.alertThresholdSummary(_theta.toStringAsFixed(2)),
                           style: TextStyle(
-                            fontSize: 12,
-                            color: FarmLensColors.textSecondary,
+                            fontSize: 11,
+                            color: p.textSecondary,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 14),
+                        Text(
+                          l10n.cropTypeLabel,
+                          style:
+                              TextStyle(fontSize: 12, color: p.textSecondary),
+                        ),
+                        const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
-                          children: _crops.map((crop) {
-                            final selected = _cropType == crop;
+                          children: _cropKeys.map((key) {
+                            final selected = _cropType == key;
                             return GestureDetector(
                               onTap: () {
-                                setState(() => _cropType = crop);
+                                setState(() => _cropType = key);
                                 _postSettings();
                               },
                               child: Container(
-                                padding: const EdgeInsets.symmetric(
+                                padding: const EdgeInsetsDirectional.symmetric(
                                     horizontal: 12, vertical: 6),
                                 decoration: BoxDecoration(
                                   color: selected
-                                      ? FarmLensColors.primary
+                                      ? p.primary
                                       : Colors.transparent,
-                                  borderRadius:
-                                      BorderRadius.circular(20),
+                                  borderRadius: BorderRadius.circular(20),
                                   border: Border.all(
-                                    color: selected
-                                        ? FarmLensColors.primary
-                                        : FarmLensColors.textSecondary
-                                            .withAlpha(76),
+                                    color: selected ? p.primary : p.border,
                                     width: 1,
                                   ),
                                 ),
                                 child: Text(
-                                  crop,
+                                  _localizedCrop(l10n, key),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: selected
                                         ? Colors.white
-                                        : FarmLensColors.textSecondary,
+                                        : p.textSecondary,
                                   ),
                                 ),
                               ),
@@ -380,37 +560,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
 
-                    // ── Section 3: About ──────────────────
-                    const _SectionHeader('About'),
-                    const _SettingsCard(
+                    // ── About ─────────────────────────────
+                    _SectionHeader(l10n.sectionAbout),
+                    _SettingsCard(
                       children: [
-                        Text(
-                          'FarmLens 0.2.0',
-                          key: Key('about-version'),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: FarmLensColors.textPrimary,
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            l10n.aboutVersion,
+                            key: const Key('about-version'),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: p.textPrimary,
+                            ),
                           ),
                         ),
-                        SizedBox(height: 4),
+                        const SizedBox(height: 4),
                         Text(
-                          'Crop health monitoring prototype. Data shown is '
-                          'simulated unless the node reports real sensors '
-                          'and a model.',
+                          l10n.aboutDescription,
                           style: TextStyle(
                             fontSize: 12,
-                            color: FarmLensColors.textSecondary,
+                            color: p.textSecondary,
                           ),
                         ),
-                        _CardDivider(),
-                        Text(
-                          'VINEX',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: FarmLensColors.textSecondary,
+                        const _CardDivider(),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            l10n.aboutOrg,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: p.textSecondary,
+                            ),
                           ),
                         ),
                       ],
@@ -427,9 +611,106 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-// ─────────────────────────────────────────────
-// Shared Widgets
-// ─────────────────────────────────────────────
+class _SegmentedChoice extends StatelessWidget {
+  final String leftLabel;
+  final String rightLabel;
+  final bool rightSelected;
+  final VoidCallback onLeft;
+  final VoidCallback onRight;
+
+  const _SegmentedChoice({
+    required this.leftLabel,
+    required this.rightLabel,
+    required this.rightSelected,
+    required this.onLeft,
+    required this.onRight,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.border),
+      ),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        children: [
+          _SegBtn(label: leftLabel, selected: !rightSelected, onTap: onLeft),
+          _SegBtn(label: rightLabel, selected: rightSelected, onTap: onRight),
+        ],
+      ),
+    );
+  }
+}
+
+class _SegBtn extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _SegBtn({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding:
+            const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? p.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : p.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusReadoutRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _StatusReadoutRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 12, color: p.textSecondary),
+          ),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: p.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 class _SectionHeader extends StatelessWidget {
   final String label;
@@ -437,15 +718,16 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         label.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: FarmLensColors.textSecondary,
-          letterSpacing: 0.8,
+          fontWeight: FontWeight.w700,
+          color: p.textSecondary,
+          letterSpacing: 0.7,
         ),
       ),
     );
@@ -458,13 +740,15 @@ class _SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: FarmLensColors.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: FarmLensColors.border, width: 0.5),
+        color: p.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.border, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -479,10 +763,10 @@ class _CardDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 8),
-      child: Divider(
-          height: 0.5, thickness: 0.5, color: FarmLensColors.border),
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Divider(height: 1, thickness: 0.8, color: p.border),
     );
   }
 }

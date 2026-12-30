@@ -1,0 +1,25 @@
+{
+  "name": "farmlens-video-studio",
+  "version": "2.0.0",
+  "description": "Cinema-grade Remotion 4 production studio for FarmLens (Regeneron ISEF PLNT & Egyptian ISF)",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render:v1": "NODE_OPTIONS=--max-old-space-size=3072 remotion render src/index.ts Video1Scientific out/v1_master.mp4 --codec h264 --crf 17 --concurrency=2 --image-format=jpeg --jpeg-quality=92 --overwrite",
+    "render:v2": "NODE_OPTIONS=--max-old-space-size=3072 remotion render src/index.ts Video2Demo out/v2_master.mp4 --codec h264 --crf 17 --concurrency=2 --image-format=jpeg --jpeg-quality=92 --overwrite",
+    "render:all": "./scripts/render_all.sh"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "@remotion/media-utils": "^4.0.0",
+    "@remotion/transitions": "^4.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "typescript": "^5.6.3"
+  }
+}

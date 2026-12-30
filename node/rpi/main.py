@@ -27,10 +27,10 @@ from config import (
     NODE_ID, API_HOST, API_PORT,
     CYCLE_INTERVAL_S, LOG_FILE, SENSOR_MODE, CAMERA_BACKEND,
 )
-from camera import CameraCapture, draw_overlay, save_jpeg
+from camera import CameraCapture
 from inference import InferenceEngine
-from fusion import compute, increment_cycle
-from logger import init_db, save_cycle, image_path
+from fusion import increment_cycle
+from logger import init_db
 from mock_sensor import MockSensor
 import api
 
@@ -39,26 +39,7 @@ log = logging.getLogger("farmlens.main")
 
 def run_cycle(camera, engine, n: int) -> dict:
     """Run one capture-infer-fuse-log cycle and return the cycle dict."""
-    frame_rgb = camera.capture()
-    det_class, cv, latency_ms = engine.run(frame_rgb)
-    data = compute(det_class, cv)
-
-    frame_bgr = draw_overlay(
-        frame_rgb, det_class, cv, data["ccombined"], data["cycle_id"],
-        ai_mode=engine.mode(),
-    )
-    data["has_image"] = save_jpeg(frame_bgr, image_path(data["cycle_id"]))
-    save_cycle(data)
-    api.update_latest(data)
-
-    log.info(
-        "#%-4d %-24s m=%5.1f%% w=%5.1f%% cv=%.2f cc=%.2f alert=%-3s src=%s%s",
-        n, data["cycle_id"], data["moisture_pct"], data["water_pct"],
-        data["cv"], data["ccombined"], "YES" if data["alert"] else "no",
-        data["sensor_source"],
-        f" [{latency_ms:.0f}ms]" if latency_ms > 0 else "",
-    )
-    return data
+    return api.run_cycle_from_camera(camera, engine, n=n, scan_source="auto")
 
 
 def cycle_loop(camera, engine, stop: threading.Event, interval_s: float = CYCLE_INTERVAL_S):
@@ -93,6 +74,7 @@ def main():
     init_db()
     camera = CameraCapture()
     api.set_camera(camera)
+    api.set_engine(engine)
     api.set_ai_mode(engine.mode())
     api.set_sensor_mode(SENSOR_MODE)
 

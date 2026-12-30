@@ -6,37 +6,46 @@ Endpoints:
   GET  /api/status     Node health and active modes
   POST /api/sensor     ESP32 posts sensor data here        (API key if set)
   GET  /api/live       Latest cycle, the app polls this every 5 s
+  POST /api/scan       Trigger an immediate capture+infer cycle (API key if set)
+  POST /api/scan/upload Analyze an uploaded JPEG/PNG plant image (API key if set)
   GET  /api/logs       Cycle history, newest first
   GET  /api/image/{id} JPEG for a specific cycle
   GET  /api/snapshot   Fresh camera frame
   GET  /api/stream     Live MJPEG stream (multipart/x-mixed-replace)
   GET  /api/settings   Fusion weights
   POST /api/settings   Update fusion weights live          (API key if set)
+  POST /api/tts        Offline Piper Arabic/English TTS WAV  (API key if set)
 
-Authentication: if API_KEY is set, the two POST endpoints require the header
+Authentication: if API_KEY is set, the POST endpoints require the header
 "X-API-Key". Read endpoints stay open. See SECURITY.md.
 """
 import asyncio
+from email.parser import BytesParser
+from email.policy import default as email_default
 import hmac
+import logging
+import os
 import threading
 import time
-import logging
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, HTMLResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, HTMLResponse, StreamingResponse
 
+import arabic_speech
 import fusion
 import logger
+import tts
 from config import (
     NODE_ID, NODE_NAME, START_TIME, API_KEY, SENSOR_MODE, STREAM_FPS, STREAM_QUALITY,
+    MODEL_PATH, DISEASE_CLASSES,
 )
-from schema import SensorReading, SettingsUpdate
+from schema import SensorReading, SettingsUpdate, TtsRequest
 
 log = logging.getLogger("farmlens.api")
 
-app = FastAPI(title="FarmLens Node", version="0.2.0")
+app = FastAPI(title="FarmLens Node", version="0.3.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -47,14 +56,31 @@ app.add_middleware(
 
 # ── Shared state (injected by main.py) ────────────────────────────────────────
 _camera      = None
+_engine      = None
 _ai_mode     = "mock"
 _sensor_mode = SENSOR_MODE
 _api_key     = API_KEY
+_cycle_lock  = threading.Lock()
 
 
 def set_camera(cam):
     global _camera
     _camera = cam
+
+
+def set_engine(engine):
+    global _engine, _ai_mode
+    _engine = engine
+    if engine is not None:
+        _ai_mode = engine.mode()
+
+
+def get_engine():
+    global _engine
+    if _engine is None:
+        from inference import InferenceEngine
+        _engine = InferenceEngine(mode=_ai_mode)
+    return _engine
 
 
 def set_ai_mode(mode: str):
@@ -91,6 +117,79 @@ def clear_latest():
         _latest.clear()
 
 
+def execute_cycle(frame_rgb, engine, scan_source: str = "auto", smooth: bool = True) -> dict:
+    """Run infer -> fuse -> draw overlay -> save JPEG/SQLite -> update /api/live."""
+    from camera import draw_overlay, save_jpeg
+
+    det_class, cv, latency_ms = engine.run(frame_rgb, smooth=smooth)
+    data = fusion.compute(det_class, cv)
+    data["ai_mode"] = engine.mode()
+    data["latency_ms"] = latency_ms
+    data["top_predictions"] = engine.top_predictions()
+    data["scan_source"] = scan_source
+    metrics = engine.last_metrics()
+    if metrics:
+        data["quality"] = metrics
+
+    frame_bgr = draw_overlay(
+        frame_rgb, det_class, cv, data["ccombined"], data["cycle_id"],
+        ai_mode=engine.mode(),
+    )
+    data["has_image"] = save_jpeg(frame_bgr, logger.image_path(data["cycle_id"]))
+    logger.save_cycle(data)
+    update_latest(data)
+    return data
+
+
+def run_cycle_from_camera(camera, engine, n: int | None = None, scan_source: str = "auto") -> dict:
+    """Thread-safe capture + cycle execution shared by main.cycle_loop and POST /api/scan."""
+    with _cycle_lock:
+        if n is None:
+            n = fusion.increment_cycle()
+        frame_rgb = camera.capture()
+        data = execute_cycle(frame_rgb, engine, scan_source=scan_source, smooth=True)
+    log.info(
+        "#%-4d %-24s m=%5.1f%% w=%5.1f%% cv=%.2f cc=%.2f alert=%-3s src=%s%s",
+        n, data["cycle_id"], data["moisture_pct"], data["water_pct"],
+        data["cv"], data["ccombined"], "YES" if data["alert"] else "no",
+        data["sensor_source"],
+        f" [{data['latency_ms']:.0f}ms]" if data.get("latency_ms", 0) > 0 else "",
+    )
+    return data
+
+
+def _extract_upload_bytes(content_type: str, body: bytes) -> bytes:
+    """Extract image bytes from multipart/form-data or a raw image body."""
+    if not body:
+        return b""
+    ct = (content_type or "").lower()
+    if "multipart/form-data" in ct:
+        raw_header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1")
+        msg = BytesParser(policy=email_default).parsebytes(raw_header + body)
+        if msg.is_multipart():
+            for part in msg.iter_parts():
+                if part.get_filename() is not None or (part.get_content_type() or "").startswith("image/"):
+                    payload = part.get_payload(decode=True)
+                    if payload:
+                        return payload
+        return b""
+    return body
+
+
+def _run_upload_scan(raw_bytes: bytes, engine) -> dict:
+    import cv2
+    import numpy as np
+
+    arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+    bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if bgr is None or bgr.size == 0:
+        raise HTTPException(400, "Invalid or unreadable image file")
+    frame_rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    with _cycle_lock:
+        fusion.increment_cycle()
+        return execute_cycle(frame_rgb, engine, scan_source="upload", smooth=False)
+
+
 def require_api_key(x_api_key: str | None = Header(default=None)):
     """No-op when no key is configured; otherwise a constant-time compare."""
     if not _api_key:
@@ -118,10 +217,14 @@ def status():
         "uptime_s":        int(time.time() - START_TIME),
         "cycle_count":     fusion.get_cycle_count(),
         "esp32_connected": fusion.esp32_connected(),
-        "camera_ready":    _camera.is_ready() if _camera else False,
-        "camera_backend":  _camera.backend()  if _camera else "none",
-        "camera_note":     _camera.note()     if _camera else "",
-        "auth_required":   bool(_api_key),
+        "camera_ready":      _camera.is_ready() if _camera else False,
+        "camera_backend":    _camera.backend()  if _camera else "none",
+        "camera_note":       _camera.note()     if _camera else "",
+        "auth_required":     bool(_api_key),
+        "ai_requested_mode": _engine.requested_mode() if _engine else _ai_mode,
+        "has_tflite_model":  os.path.isfile(MODEL_PATH),
+        "labels_count":      len(_engine.labels()) if _engine else len(DISEASE_CLASSES),
+        "tts_piper_available": tts.is_piper_available("ar"),
     }
 
 
@@ -140,7 +243,7 @@ def live():
     # No cycle has run yet: return the current sensor values with no detection.
     s = fusion.get_sensor()
     m_stress, w_stress = fusion.stress_flags(s["moisture_pct"], s["water_pct"])
-    return {
+    base = {
         "ts": int(time.time()), "node_id": NODE_ID,
         "moisture_raw": s["moisture_raw"], "moisture_pct": round(s["moisture_pct"], 1),
         "water_raw": s["water_raw"], "water_pct": round(s["water_pct"], 1),
@@ -152,6 +255,29 @@ def live():
         "cycle_id": "", "has_image": False,
         "fault": s["fault"], "sensor_source": s["source"],
     }
+    base.update(arabic_speech.diagnose_and_guide(base))
+    return base
+
+
+@app.post("/api/scan", dependencies=[Depends(require_api_key)])
+async def scan_now():
+    """Trigger an immediate capture-infer-fuse-log cycle instead of waiting 30 s."""
+    if _camera is None:
+        raise HTTPException(503, "Camera not initialised")
+    return await run_in_threadpool(
+        run_cycle_from_camera, _camera, get_engine(), None, "manual"
+    )
+
+
+@app.post("/api/scan/upload", dependencies=[Depends(require_api_key)])
+async def scan_upload(request: Request):
+    """Analyze an uploaded JPEG/PNG image (multipart form-data or raw image body)."""
+    content_type = request.headers.get("content-type", "")
+    body = await request.body()
+    raw_bytes = _extract_upload_bytes(content_type, body)
+    if not raw_bytes:
+        raise HTTPException(400, "Empty image upload")
+    return await run_in_threadpool(_run_upload_scan, raw_bytes, get_engine())
 
 
 @app.get("/api/logs")
@@ -237,6 +363,30 @@ def get_settings():
 def post_settings(body: SettingsUpdate):
     fusion.update_settings(body.model_dump(exclude_none=True))
     return {"ok": True, "settings": fusion.get_settings()}
+
+
+@app.post("/api/tts", dependencies=[Depends(require_api_key)])
+async def text_to_speech(body: TtsRequest):
+    """Synthesize speech audio/wav locally via Piper TTS (501 if not installed)."""
+    try:
+        wav_bytes, cache_hit = await run_in_threadpool(
+            tts.synthesize_wav, body.text, body.lang
+        )
+    except tts.PiperUnavailableError as e:
+        return JSONResponse(
+            status_code=501,
+            content={"detail": str(e), "code": "piper_unavailable"},
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return Response(
+        content=wav_bytes,
+        media_type="audio/wav",
+        headers={
+            "X-TTS-Cache": "hit" if cache_hit else "miss",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

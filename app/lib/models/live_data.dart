@@ -1,4 +1,5 @@
 import 'json_utils.dart';
+import 'prediction_item.dart';
 
 class LiveData {
   final int ts;
@@ -18,6 +19,15 @@ class LiveData {
   final String cycleId;
   final bool hasImage;
   final String sensorSource;
+  final String aiMode;
+  final double latencyMs;
+  final List<PredictionItem> topPredictions;
+  final String scanSource;
+  final String diagnosisCode;
+  final String guidanceAr;
+  final String guidanceEn;
+  final String speechTextAr;
+  final String speechTextEn;
 
   const LiveData({
     required this.ts,
@@ -37,9 +47,31 @@ class LiveData {
     required this.cycleId,
     this.hasImage = false,
     this.sensorSource = '',
+    this.aiMode = '',
+    this.latencyMs = 0.0,
+    this.topPredictions = const [],
+    this.scanSource = '',
+    this.diagnosisCode = '',
+    this.guidanceAr = '',
+    this.guidanceEn = '',
+    this.speechTextAr = '',
+    this.speechTextEn = '',
   });
 
+  String guidanceForLocale(String langCode) =>
+      langCode == 'ar' ? guidanceAr : guidanceEn;
+
+  String speechTextForLocale(String langCode) =>
+      langCode == 'ar' ? speechTextAr : speechTextEn;
+
   factory LiveData.fromJson(Map<String, dynamic> json) {
+    final rawPreds = json['top_predictions'];
+    final preds = rawPreds is List
+        ? rawPreds
+            .whereType<Map<String, dynamic>>()
+            .map(PredictionItem.fromJson)
+            .toList()
+        : const <PredictionItem>[];
     return LiveData(
       ts: asInt(json['ts']),
       nodeId: json['node_id']?.toString() ?? '',
@@ -58,6 +90,15 @@ class LiveData {
       cycleId: json['cycle_id']?.toString() ?? '',
       hasImage: asBool(json['has_image']),
       sensorSource: json['sensor_source']?.toString() ?? '',
+      aiMode: json['ai_mode']?.toString() ?? '',
+      latencyMs: asDouble(json['latency_ms']),
+      topPredictions: preds,
+      scanSource: json['scan_source']?.toString() ?? '',
+      diagnosisCode: json['diagnosis_code']?.toString() ?? '',
+      guidanceAr: json['guidance_ar']?.toString() ?? '',
+      guidanceEn: json['guidance_en']?.toString() ?? '',
+      speechTextAr: json['speech_text_ar']?.toString() ?? '',
+      speechTextEn: json['speech_text_en']?.toString() ?? '',
     );
   }
 

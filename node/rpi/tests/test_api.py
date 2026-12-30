@@ -170,3 +170,108 @@ def test_camera_capture_is_thread_safe(camera):
     for t in threads:
         t.join()
     assert not errors and len(shapes) == 20
+
+
+# ── On-demand scanning & upload (Sprint 1) ───────────────────────────────────
+
+def test_scan_without_camera_is_503(client):
+    assert client.post("/api/scan").status_code == 503
+
+
+def test_scan_triggers_immediate_cycle_and_updates_live_and_logs(client, camera):
+    api.set_engine(InferenceEngine(mode="heuristic"))
+    r = client.post("/api/scan")
+    assert r.status_code == 200
+    body = r.json()
+    CycleResult(**body)
+    assert body["scan_source"] == "manual"
+    assert body["ai_mode"] == "heuristic"
+    assert body["has_image"] is True
+    assert isinstance(body["top_predictions"], list) and len(body["top_predictions"]) >= 1
+
+    # Two rapid scans in the same second produce distinct cycle IDs
+    r2 = client.post("/api/scan")
+    assert r2.status_code == 200
+    assert r2.json()["cycle_id"] != body["cycle_id"]
+
+    assert client.get("/api/live").json()["cycle_id"] == r2.json()["cycle_id"]
+    assert client.get("/api/logs?limit=10").json()["count"] == 2
+    assert client.get(f"/api/image/{body['cycle_id']}").status_code == 200
+
+
+def test_scan_respects_api_key(client, camera):
+    api.set_api_key("secret-scan")
+    assert client.post("/api/scan").status_code == 401
+    assert client.post("/api/scan", headers={"X-API-Key": "secret-scan"}).status_code == 200
+
+
+def test_scan_upload_analyzes_uploaded_jpeg_and_png(client):
+    import cv2
+    import numpy as np
+
+    api.set_engine(InferenceEngine(mode="heuristic"))
+
+    def encode_leaf(rgb, ext):
+        frame = np.zeros((240, 320, 3), dtype=np.uint8)
+        frame[:] = (34, 52, 30)
+        cv2.ellipse(frame, (160, 120), (95, 70), 0, 0, 360, rgb, -1)
+        bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+        ok, buf = cv2.imencode(ext, bgr)
+        assert ok
+        return bytes(buf)
+
+    yellow_jpg = encode_leaf((215, 195, 40), ".jpg")
+    green_png = encode_leaf((60, 165, 55), ".png")
+
+    r_yellow = client.post(
+        "/api/scan/upload",
+        files={"file": ("yellow.jpg", yellow_jpg, "image/jpeg")},
+    )
+    assert r_yellow.status_code == 200
+    dy = r_yellow.json()
+    CycleResult(**dy)
+    assert dy["scan_source"] == "upload"
+    assert dy["detection_class"] == "Leaf_chlorosis"
+    assert dy["has_image"] is True
+
+    r_green = client.post(
+        "/api/scan/upload",
+        files={"file": ("green.png", green_png, "image/png")},
+    )
+    assert r_green.status_code == 200
+    dg = r_green.json()
+    assert dg["detection_class"] == "Leaf_healthy"
+    assert dy["cv"] > dg["cv"]
+
+    # Bad upload rejected cleanly
+    assert client.post(
+        "/api/scan/upload",
+        files={"file": ("bad.jpg", b"not-an-image", "image/jpeg")},
+    ).status_code == 400
+
+
+def test_fetch_prototype_model_verify_only(tmp_path):
+    import os
+    import shutil
+    from scripts import fetch_prototype_model
+    from config import DISEASE_CLASSES
+
+    fixture = os.path.join(os.path.dirname(__file__), "fixtures", "dummy_classifier.tflite")
+    if not os.path.isfile(fixture) or inference_runtime_missing():
+        pytest.skip("dummy fixture or TFLite runtime missing")
+
+    shutil.copyfile(fixture, tmp_path / "plant_disease.tflite")
+    (tmp_path / "labels.txt").write_text("\n".join(DISEASE_CLASSES) + "\n", encoding="utf-8")
+
+    rc = fetch_prototype_model.main([
+        "--verify-only",
+        "--output-dir", str(tmp_path),
+        "--input-norm", "0_1",
+    ])
+    assert rc == 0
+    assert (tmp_path / "model_meta.json").is_file()
+
+
+def inference_runtime_missing() -> bool:
+    from inference import load_interpreter_class
+    return load_interpreter_class() is None

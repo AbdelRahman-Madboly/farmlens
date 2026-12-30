@@ -178,3 +178,139 @@ def test_dummy_tflite_model_runs():
     assert cls == "none" or cls in DISEASE_CLASSES
     assert 0.0 <= cv <= 1.0
     assert latency > 0
+
+
+# ── OpenCV Heuristic mode & prototype upgrades ──────────────────────────────
+
+def _make_leaf_frame(leaf_rgb, bg_rgb=(34, 52, 30), spots=None):
+    import cv2
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = bg_rgb
+    cv2.ellipse(frame, (160, 120), (95, 70), 15, 0, 360, leaf_rgb, -1)
+    if spots:
+        for cx, cy, r, col in spots:
+            cv2.circle(frame, (cx, cy), r, col, -1)
+    return frame
+
+
+def test_auto_mode_falls_back_to_heuristic(tmp_path):
+    engine = InferenceEngine(mode="auto", model_path=str(tmp_path / "missing.tflite"))
+    assert engine.mode() == "heuristic"
+    assert engine.requested_mode() == "auto"
+    assert "not found" in engine.fallback_reason
+
+
+def test_heuristic_on_healthy_green_leaf():
+    engine = InferenceEngine(mode="heuristic")
+    assert engine.mode() == "heuristic"
+    frame = _make_leaf_frame((60, 165, 55))
+    cls, cv, latency = engine.run(frame, smooth=False)
+    assert cls == "Leaf_healthy"
+    assert cv < 0.25
+    assert latency < 30.0
+    assert engine.last_metrics()["green_ratio"] > 0.75
+    preds = engine.top_predictions()
+    assert len(preds) == 3 and preds[0]["class"] == "Leaf_healthy"
+
+
+def test_heuristic_on_chlorotic_yellow_leaf():
+    engine = InferenceEngine(mode="heuristic")
+    frame = _make_leaf_frame((215, 195, 40))
+    cls, cv, _ = engine.run(frame, smooth=False)
+    assert cls == "Leaf_chlorosis"
+    assert cv > 0.5
+    assert engine.last_metrics()["yellow_ratio"] > 0.75
+
+
+def test_heuristic_on_spotted_necrotic_leaf():
+    engine = InferenceEngine(mode="heuristic")
+    spots = [
+        (130, 105, 16, (30, 22, 18)),
+        (175, 115, 18, (25, 20, 15)),
+        (155, 145, 15, (140, 60, 30)),
+        (195, 130, 14, (35, 25, 20)),
+        (120, 135, 14, (130, 55, 28)),
+    ]
+    frame = _make_leaf_frame((65, 155, 55), spots=spots)
+    cls, cv, _ = engine.run(frame, smooth=False)
+    assert cls in ("Leaf_spot_blight", "Leaf_necrosis")
+    assert cv > 0.35
+
+
+def test_heuristic_on_blank_frame_returns_none():
+    engine = InferenceEngine(mode="heuristic")
+    blank = np.full((240, 320, 3), 25, dtype=np.uint8)
+    cls, cv, _ = engine.run(blank, smooth=False)
+    assert cls == "none" and cv == 0.0
+
+
+def test_tflite_loads_labels_txt_and_top_predictions(monkeypatch, tmp_path):
+    labels_file = tmp_path / "labels.txt"
+    labels_file.write_text("0 Tomato_Late_blight\n1 Tomato_healthy\n2 Grape_Esca\n", encoding="utf-8")
+    engine = _engine_with(monkeypatch, tmp_path, np.array([0.70, 0.20, 0.10], dtype=np.float32), out_shape=[1, 3])
+    assert engine.labels() == ["Tomato_Late_blight", "Tomato_healthy", "Grape_Esca"]
+    cls, cv, _ = engine.run(FRAME)
+    assert cls == "Tomato_Late_blight"
+    assert cv == pytest.approx(0.7, abs=1e-3)
+    preds = engine.top_predictions()
+    assert [p["class"] for p in preds] == ["Tomato_Late_blight", "Tomato_healthy", "Grape_Esca"]
+    assert preds[0]["prob"] == pytest.approx(0.7, abs=1e-3)
+
+
+def test_tflite_minus_one_to_one_and_quantized_uint8(monkeypatch, tmp_path):
+    class QuantFakeInterpreter:
+        def __init__(self, model_path):
+            self.last_input = None
+
+        def allocate_tensors(self):
+            pass
+
+        def get_input_details(self):
+            return [{
+                "index": 0,
+                "shape": np.array([1, 16, 16, 3]),
+                "dtype": np.uint8,
+                "quantization": (1.0 / 127.5, 128),
+            }]
+
+        def get_output_details(self):
+            return [{
+                "index": 1,
+                "shape": np.array([1, 2]),
+                "dtype": np.uint8,
+                "quantization": (1.0 / 255.0, 0),
+            }]
+
+        def set_tensor(self, index, value):
+            self.last_input = value
+
+        def invoke(self):
+            assert self.last_input.dtype == np.uint8
+            assert self.last_input.shape == (1, 16, 16, 3)
+            # White frame (255) -> +1.0 -> 1.0*127.5 + 128 = 255
+            assert self.last_input.min() == 255
+
+        def get_tensor(self, index):
+            return np.array([[204, 51]], dtype=np.uint8)  # 0.8, 0.2
+
+    model = tmp_path / "q.tflite"
+    model.write_bytes(b"q")
+    monkeypatch.setattr(inference, "load_interpreter_class", lambda: QuantFakeInterpreter)
+    engine = InferenceEngine(
+        mode="tflite", model_path=str(model),
+        labels=["Tomato_Early_blight", "Tomato_healthy"],
+    )
+    white = np.full((32, 32, 3), 255, dtype=np.uint8)
+    cls, cv, _ = engine.run(white)
+    assert cls == "Tomato_Early_blight"
+    assert cv == pytest.approx(0.8, abs=0.01)
+
+
+def test_draw_overlay_supports_heuristic_rgb_to_bgr():
+    import cv2
+    from camera import draw_overlay
+    frame_rgb = _make_leaf_frame((60, 165, 55))
+    bgr = draw_overlay(frame_rgb, "Leaf_healthy", 0.08, 0.05, "FL-001-1", ai_mode="heuristic")
+    assert bgr.shape == frame_rgb.shape
+    ok, buf = cv2.imencode(".jpg", bgr)
+    assert ok and len(buf) > 500

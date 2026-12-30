@@ -51,13 +51,20 @@ NODE_NAME = _env("NODE_NAME", "FarmLens Node")
 # ═══════════════════════════════════════════════════════════════════════════════
 DB_PATH       = os.path.join(BASE_DIR, _env("DB_FILE",       "farmlens.db"))
 LOG_IMAGE_DIR = os.path.join(BASE_DIR, _env("LOG_IMAGE_DIR", "logs/images"))
+TTS_CACHE_DIR = os.path.join(BASE_DIR, _env("TTS_CACHE_DIR", "logs/tts_cache"))
 MODEL_DIR     = os.path.join(BASE_DIR, _env("MODEL_DIR",     "models"))
 MODEL_FILE    = _env("MODEL_FILE", "plant_disease.tflite")
 MODEL_PATH    = os.path.join(MODEL_DIR, MODEL_FILE)
 LOG_FILE      = os.path.join(BASE_DIR, _env("LOG_FILE",      "farmlens.log"))
 
+# Piper offline TTS (optional; returns HTTP 501 when unavailable)
+PIPER_BIN      = _env("PIPER_BIN", "piper")
+PIPER_MODEL_AR = _env("PIPER_MODEL_AR", os.path.join(MODEL_DIR, "tts", "ar_JO-kareem-medium.onnx"))
+PIPER_MODEL_EN = _env("PIPER_MODEL_EN", os.path.join(MODEL_DIR, "tts", "en_US-lessac-medium.onnx"))
+
 # Create directories on import
 os.makedirs(LOG_IMAGE_DIR, exist_ok=True)
+os.makedirs(TTS_CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR,     exist_ok=True)
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -120,9 +127,13 @@ API_KEY = _env("API_KEY", "")
 # ═══════════════════════════════════════════════════════════════════════════════
 # AI MODEL
 # ═══════════════════════════════════════════════════════════════════════════════
-# AI_MODE: "mock" (random walk, no model) or "tflite" (classifier .tflite file
-# in MODEL_DIR; falls back to mock when the file or runtime is missing)
+# AI_MODE: "mock" (random walk, no model), "heuristic" (OpenCV HSV/Lab leaf
+# analysis), "tflite" (classifier .tflite file in MODEL_DIR; falls back to mock
+# when missing), or "auto"/"prototype" (tflite if available, else heuristic).
 AI_MODE              = _env("AI_MODE", "mock")
+AI_INPUT_NORM        = _env("AI_INPUT_NORM", "auto")  # "auto", "0_1", or "-1_1"
+LABELS_FILE          = _env("LABELS_FILE", "labels.txt")
+LABELS_PATH          = os.path.join(MODEL_DIR, LABELS_FILE)
 CONFIDENCE_THRESHOLD = _env_float("CONFIDENCE_THRESHOLD", 0.25)
 
 # Output labels of the classifier, in model output order. A model you train
@@ -146,6 +157,12 @@ DISEASE_CLASSES = [
     "Grape_Esca",
     "Grape_Leaf_blight",
     "Grape_healthy",
+]
+HEURISTIC_CLASSES = [
+    "Leaf_healthy",
+    "Leaf_chlorosis",
+    "Leaf_necrosis",
+    "Leaf_spot_blight",
 ]
 HEALTHY_CLASS = "Tomato_healthy"
 NO_DETECTION  = "none"

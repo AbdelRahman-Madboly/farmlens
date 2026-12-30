@@ -3,8 +3,10 @@ import 'json_utils.dart';
 class NodeStatus {
   final String nodeId;
 
-  /// Inference mode in upper case, for example "MOCK" or "TFLITE".
+  /// Inference mode in upper case, for example "MOCK", "HEURISTIC", or "TFLITE".
   final String mode;
+  final String aiMode;
+  final String aiRequestedMode;
   final String sensorMode;
   final String cameraBackend;
   final bool simulated;
@@ -12,6 +14,9 @@ class NodeStatus {
   final bool authRequired;
   final int uptimeS;
   final int cycleCount;
+  final bool hasTfliteModel;
+  final int labelsCount;
+  final bool ttsPiperAvailable;
 
   const NodeStatus({
     required this.nodeId,
@@ -23,14 +28,22 @@ class NodeStatus {
     required this.authRequired,
     required this.uptimeS,
     required this.cycleCount,
+    this.aiMode = '',
+    this.aiRequestedMode = '',
+    this.hasTfliteModel = false,
+    this.labelsCount = 0,
+    this.ttsPiperAvailable = false,
   });
 
   factory NodeStatus.fromJson(Map<String, dynamic> json) {
     final mode = json['mode']?.toString() ?? '';
+    final aiMode = json['ai_mode']?.toString() ?? mode.toLowerCase();
     final sensorMode = json['sensor_mode']?.toString() ?? '';
     return NodeStatus(
       nodeId: json['node_id']?.toString() ?? '',
       mode: mode,
+      aiMode: aiMode,
+      aiRequestedMode: json['ai_requested_mode']?.toString() ?? aiMode,
       sensorMode: sensorMode,
       cameraBackend: json['camera_backend']?.toString() ?? '',
       // Older nodes do not send "simulated"; infer it from the modes.
@@ -41,6 +54,9 @@ class NodeStatus {
       authRequired: asBool(json['auth_required']),
       uptimeS: asInt(json['uptime_s']),
       cycleCount: asInt(json['cycle_count']),
+      hasTfliteModel: asBool(json['has_tflite_model']),
+      labelsCount: asInt(json['labels_count']),
+      ttsPiperAvailable: asBool(json['tts_piper_available']),
     );
   }
 }

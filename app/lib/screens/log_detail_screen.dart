@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/disease_l10n.dart';
 import '../models/cycle_log.dart';
 import '../providers/live_provider.dart';
 import '../providers/log_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/voiceover_bar.dart';
 
 class LogDetailScreen extends StatelessWidget {
   final String cycleId;
@@ -14,36 +17,34 @@ class LogDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
     final logProvider = Provider.of<LogProvider>(context, listen: false);
     final liveProvider = Provider.of<LiveProvider>(context, listen: false);
-    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    final settings = Provider.of<SettingsProvider>(context);
     final baseUrl = settings.deviceBaseUrl;
-    // Alerts come from live polling and may not be in the loaded log yet.
+
     final CycleLog? cycle = logProvider.byId(cycleId) ??
         liveProvider.alerts.where((c) => c.id == cycleId).firstOrNull;
 
     if (cycle == null) {
-      return const Scaffold(
-        backgroundColor: FarmLensColors.background,
+      return Scaffold(
+        backgroundColor: p.surface,
         body: SafeArea(
           child: Column(
             children: [
-              _AppBar(title: 'Detection Details'),
+              _AppBar(title: l10n.detectionDetails),
               Expanded(
                 child: Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(Icons.search_off_rounded,
-                          size: 48,
-                          color: FarmLensColors.textSecondary),
-                      SizedBox(height: 12),
+                          size: 48, color: p.textSecondary),
+                      const SizedBox(height: 12),
                       Text(
-                        'Cycle not found',
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: FarmLensColors.textSecondary,
-                        ),
+                        l10n.cycleNotFound,
+                        style: TextStyle(fontSize: 16, color: p.textSecondary),
                       ),
                     ],
                   ),
@@ -56,153 +57,213 @@ class LogDetailScreen extends StatelessWidget {
     }
 
     final disease = isDisease(cycle.detectionClass);
+    final lang = settings.locale.languageCode;
+    final classLabel = localizeDetectionClass(l10n, cycle.detectionClass);
+    final guidance = cycle.guidanceForLocale(lang);
+    final speech = cycle.speechTextForLocale(lang).isNotEmpty
+        ? cycle.speechTextForLocale(lang)
+        : (guidance.isNotEmpty ? guidance : classLabel);
 
     return Scaffold(
-      backgroundColor: FarmLensColors.background,
+      backgroundColor: p.surface,
       body: SafeArea(
         child: Column(
           children: [
-            const _AppBar(title: 'Detection Details'),
+            _AppBar(title: l10n.detectionDetails),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // ── Cycle image ────────────────────────
+                    // ── Zoomable Cycle Image ────────────────
                     _CycleImage(
                       url: cycle.hasImage && baseUrl.isNotEmpty
-                          ? '$baseUrl/api/image/${cycle.id}'
+                          ? settings.api().imageUrl(cycle.id)
                           : null,
                     ),
 
                     Padding(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 16),
+                      padding: const EdgeInsetsDirectional.symmetric(
+                          horizontal: 16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // ── Voiceover & Guidance ──────────
+                          VoiceoverBar(
+                            text: speech,
+                            cycleId: cycle.id,
+                            diagnosisCode: cycle.diagnosisCode,
+                            alert: cycle.alert,
+                          ),
+                          if (guidance.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: p.chipBg,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    l10n.clinicalGuidance,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.primary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    guidance,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: p.textPrimary,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+
+                          // ── Top Model Predictions ─────────
+                          if (cycle.topPredictions.isNotEmpty) ...[
+                            _SectionHeader(l10n.sectionPredictions),
+                            _PredictionsCard(predictions: cycle.topPredictions),
+                            const SizedBox(height: 18),
+                          ],
+
                           // ── Detection ─────────────────────
-                          const _SectionHeader('Detection'),
+                          _SectionHeader(l10n.sectionDetection),
                           _InfoCard(rows: [
                             _InfoRowData(
-                              label: 'Class',
-                              value: formatDetectionClass(
-                                  cycle.detectionClass),
+                              label: l10n.classLabel,
+                              value: classLabel,
                             ),
                             _InfoRowData(
-                              label: 'Disease score (Cv)',
+                              label: l10n.diseaseScoreCv,
                               valueWidget: _ConfPill(
-                                  pct: cycle.detectionConf,
-                                  disease: disease),
+                                  pct: cycle.detectionConf, disease: disease),
                             ),
                             _InfoRowData(
-                              label: 'Combined Score',
-                              valueWidget:
-                                  _ScorePill(value: cycle.ccombined),
+                              label: l10n.ccombinedLabel,
+                              valueWidget: _ScorePill(value: cycle.ccombined),
                             ),
                             _InfoRowData(
-                              label: 'Alert',
+                              label: l10n.alertLabel,
                               valueWidget: Text(
-                                cycle.alert ? 'Yes' : 'No',
+                                cycle.alert ? l10n.yes : l10n.no,
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
-                                  color: cycle.alert
-                                      ? FarmLensColors.alert
-                                      : FarmLensColors.primary,
+                                  color: cycle.alert ? p.alert : p.primary,
                                 ),
                               ),
                             ),
                           ]),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
 
                           // ── Sensors ────────────────────────
-                          const _SectionHeader('Sensors'),
+                          _SectionHeader(l10n.sectionSensors),
                           _InfoCard(rows: [
                             _InfoRowData(
-                              label: 'Soil Moisture',
-                              value:
-                                  '${cycle.moisturePct.toStringAsFixed(1)}%',
-                              valueColor: cycle.moisturePct < 30
-                                  ? FarmLensColors.alert
-                                  : FarmLensColors.primary,
+                              label: l10n.soilMoisture,
+                              value: '${cycle.moisturePct.toStringAsFixed(1)}%',
+                              ltr: true,
+                              valueColor:
+                                  cycle.moisturePct < 30 ? p.alert : p.primary,
                             ),
                             _InfoRowData(
-                              label: 'Water Level',
-                              value:
-                                  '${cycle.waterPct.toStringAsFixed(1)}%',
-                              valueColor: cycle.waterPct < 20
-                                  ? FarmLensColors.alert
-                                  : FarmLensColors.primary,
+                              label: l10n.waterLevel,
+                              value: '${cycle.waterPct.toStringAsFixed(1)}%',
+                              ltr: true,
+                              valueColor:
+                                  cycle.waterPct < 20 ? p.alert : p.primary,
                             ),
                             _InfoRowData(
-                              label: 'Moisture Stress',
-                              valueWidget: _StressLabel(
-                                  stress: cycle.moistureStress == 1),
+                              label: l10n.moistureStress,
+                              valueWidget:
+                                  _StressLabel(stress: cycle.moistureStress == 1),
                             ),
                             _InfoRowData(
-                              label: 'Water Stress',
-                              valueWidget: _StressLabel(
-                                  stress: cycle.waterStress == 1),
+                              label: l10n.waterStress,
+                              valueWidget:
+                                  _StressLabel(stress: cycle.waterStress == 1),
                             ),
                             _InfoRowData(
-                              label: 'Cs Score',
+                              label: l10n.csScore,
                               value: cycle.cs.toStringAsFixed(3),
+                              ltr: true,
                             ),
                           ]),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
 
                           // ── Fusion ─────────────────────────
-                          const _SectionHeader('Fusion'),
+                          _SectionHeader(l10n.sectionFusion),
                           _InfoCard(rows: [
                             _InfoRowData(
-                              label: 'Cv (visual)',
+                              label: l10n.cvLabel,
                               value: cycle.cv.toStringAsFixed(3),
+                              ltr: true,
                             ),
                             _InfoRowData(
-                              label: 'Cs (sensor)',
+                              label: l10n.csLabel,
                               value: cycle.cs.toStringAsFixed(3),
+                              ltr: true,
                             ),
                             _InfoRowData(
-                                label: 'w1 (current setting)',
-                                value: settings.fusionSettings.w1
-                                    .toStringAsFixed(2)),
+                              label: l10n.w1Current,
+                              value:
+                                  settings.fusionSettings.w1.toStringAsFixed(2),
+                              ltr: true,
+                            ),
                             _InfoRowData(
-                                label: 'w2 (current setting)',
-                                value: settings.fusionSettings.w2
-                                    .toStringAsFixed(2)),
+                              label: l10n.w2Current,
+                              value:
+                                  settings.fusionSettings.w2.toStringAsFixed(2),
+                              ltr: true,
+                            ),
                             _InfoRowData(
-                              label: 'Ccombined',
-                              valueWidget:
-                                  _ScorePill(value: cycle.ccombined),
+                              label: l10n.ccombinedLabel,
+                              valueWidget: _ScorePill(value: cycle.ccombined),
                             ),
                           ]),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 18),
 
                           // ── Traceability ───────────────────
-                          const _SectionHeader('Traceability'),
+                          _SectionHeader(l10n.sectionTraceability),
                           _InfoCard(rows: [
                             _InfoRowData(
-                              label: 'Cycle ID',
-                              valueWidget: SelectableText(
-                                cycle.id,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontFamily: 'monospace',
-                                  color: FarmLensColors.textPrimary,
+                              label: l10n.cycleIdLabel,
+                              valueWidget: Directionality(
+                                textDirection: TextDirection.ltr,
+                                child: SelectableText(
+                                  cycle.id,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontFamily: 'monospace',
+                                    color: p.textPrimary,
+                                  ),
                                 ),
                               ),
                             ),
                             _InfoRowData(
-                              label: 'Node',
+                              label: l10n.nodeLabel,
                               value: cycle.nodeId,
+                              ltr: true,
                             ),
                             _InfoRowData(
-                              label: 'Timestamp',
+                              label: l10n.timestampLabel,
                               value: formatDateTime(cycle.ts),
+                              ltr: true,
                             ),
                           ]),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 28),
                         ],
                       ),
                     ),
@@ -217,36 +278,39 @@ class LogDetailScreen extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────
-// Widgets
-// ─────────────────────────────────────────────
-
 class _AppBar extends StatelessWidget {
   final String title;
   const _AppBar({required this.title});
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
-      color: FarmLensColors.card,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      color: p.card,
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 14),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: () => context.pop(),
-            child: const Icon(
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            onPressed: () => context.pop(),
+            icon: Icon(
               Icons.arrow_back_ios_new_rounded,
               size: 20,
-              color: FarmLensColors.primary,
+              color: p.primary,
             ),
           ),
-          const SizedBox(width: 12),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
-              color: FarmLensColors.textPrimary,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
             ),
           ),
         ],
@@ -261,16 +325,91 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         label.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: FarmLensColors.textSecondary,
-          letterSpacing: 0.8,
+          fontWeight: FontWeight.w700,
+          color: p.textSecondary,
+          letterSpacing: 0.7,
         ),
+      ),
+    );
+  }
+}
+
+class _PredictionsCard extends StatelessWidget {
+  final List<dynamic> predictions;
+  const _PredictionsCard({required this.predictions});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.border, width: 1),
+      ),
+      child: Column(
+        children: predictions.asMap().entries.map((entry) {
+          final idx = entry.key;
+          final pred = entry.value;
+          final pct = (pred.prob * 100).clamp(0.0, 100.0);
+          return Padding(
+            padding: EdgeInsets.only(bottom: idx < predictions.length - 1 ? 10 : 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        localizeDetectionClass(l10n, pred.className),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: idx == 0 ? FontWeight.w700 : FontWeight.w500,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        '${pct.toStringAsFixed(1)}%',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: idx == 0 ? p.primary : p.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: (pred.prob as double).clamp(0.0, 1.0),
+                    minHeight: 6,
+                    backgroundColor: p.border,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      idx == 0 ? p.primary : p.accent.withAlpha(140),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
       ),
     );
   }
@@ -281,8 +420,14 @@ class _InfoRowData {
   final String? value;
   final Color? valueColor;
   final Widget? valueWidget;
-  const _InfoRowData(
-      {required this.label, this.value, this.valueColor, this.valueWidget});
+  final bool ltr;
+  const _InfoRowData({
+    required this.label,
+    this.value,
+    this.valueColor,
+    this.valueWidget,
+    this.ltr = false,
+  });
 }
 
 class _InfoCard extends StatelessWidget {
@@ -291,59 +436,65 @@ class _InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
       decoration: BoxDecoration(
-        color: FarmLensColors.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: FarmLensColors.border, width: 0.5),
+        color: p.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.border, width: 1),
       ),
       child: Column(
         children: rows.asMap().entries.map((entry) {
           final i = entry.key;
           final row = entry.value;
+          final textWidget = Text(
+            row.value ?? '-',
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 13,
+              color: row.valueColor ?? p.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          );
           return Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(
+                padding: const EdgeInsetsDirectional.symmetric(
                     horizontal: 14, vertical: 10),
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: 120,
+                    Expanded(
+                      flex: 2,
                       child: Text(
                         row.label,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: FarmLensColors.textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 12, color: p.textSecondary),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Expanded(
+                      flex: 3,
                       child: Align(
-                        alignment: Alignment.centerRight,
+                        alignment: AlignmentDirectional.centerEnd,
                         child: row.valueWidget ??
-                            Text(
-                              row.value ?? '-',
-                              textAlign: TextAlign.right,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: row.valueColor ??
-                                    FarmLensColors.textPrimary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
+                            (row.ltr
+                                ? Directionality(
+                                    textDirection: TextDirection.ltr,
+                                    child: textWidget,
+                                  )
+                                : textWidget),
                       ),
                     ),
                   ],
                 ),
               ),
               if (i < rows.length - 1)
-                const Divider(
-                    height: 0.5,
-                    thickness: 0.5,
-                    color: FarmLensColors.border,
-                    indent: 14,
-                    endIndent: 14),
+                Divider(
+                  height: 1,
+                  thickness: 0.8,
+                  color: p.border,
+                  indent: 14,
+                  endIndent: 14,
+                ),
             ],
           );
         }).toList(),
@@ -358,16 +509,21 @@ class _ScorePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: ccombinedColor(value),
+        color: p.statusColorFor(value),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(
-        value.toStringAsFixed(2),
-        style: const TextStyle(
-            fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text(
+          value.toStringAsFixed(2),
+          style: const TextStyle(
+              fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+        ),
       ),
     );
   }
@@ -380,17 +536,22 @@ class _ConfPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg =
-        disease ? const Color(0xFFFCEBEB) : const Color(0xFFE1F5EE);
-    final fg = disease ? FarmLensColors.alert : FarmLensColors.primary;
+    final p = context.palette;
+    final fg = disease ? p.alert : p.primary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-          color: bg, borderRadius: BorderRadius.circular(12)),
-      child: Text(
-        '${(pct * 100).toStringAsFixed(0)}%',
-        style: TextStyle(
-            fontSize: 12, fontWeight: FontWeight.w600, color: fg),
+        color: fg.withAlpha(28),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text(
+          '${(pct * 100).toStringAsFixed(0)}%',
+          style: TextStyle(
+              fontSize: 12, fontWeight: FontWeight.w700, color: fg),
+        ),
       ),
     );
   }
@@ -402,12 +563,14 @@ class _StressLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
     return Text(
-      stress ? 'Yes' : 'No',
+      stress ? l10n.yes : l10n.no,
       style: TextStyle(
         fontSize: 13,
-        fontWeight: FontWeight.w600,
-        color: stress ? FarmLensColors.alert : FarmLensColors.primary,
+        fontWeight: FontWeight.w700,
+        color: stress ? p.alert : p.primary,
       ),
     );
   }
@@ -419,21 +582,62 @@ class _CycleImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
     return Container(
       width: double.infinity,
-      height: 200,
+      height: 220,
       margin: const EdgeInsets.all(16),
       clipBehavior: Clip.antiAlias,
-      decoration: const BoxDecoration(
-        color: Color(0xFFF0F0EC),
-        borderRadius: BorderRadius.all(Radius.circular(12)),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.border),
       ),
       child: url == null
           ? const _ImageMissing()
-          : Image.network(
-              url!,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const _ImageMissing(),
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                InteractiveViewer(
+                  minScale: 1.0,
+                  maxScale: 4.0,
+                  child: Image.network(
+                    url!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const _ImageMissing(),
+                  ),
+                ),
+                PositionedDirectional(
+                  bottom: 8,
+                  end: 8,
+                  child: Container(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withAlpha(140),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.zoom_in_rounded,
+                            size: 13, color: Colors.white),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            l10n.pinchToZoom,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 10, color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
     );
   }
@@ -444,14 +648,16 @@ class _ImageMissing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Column(
+    final l10n = AppLocalizations.of(context)!;
+    final p = context.palette;
+    return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.image_outlined, size: 48, color: Color(0xFFB4B2A9)),
-        SizedBox(height: 8),
+        Icon(Icons.image_outlined, size: 48, color: p.textSecondary),
+        const SizedBox(height: 8),
         Text(
-          'No image stored for this cycle',
-          style: TextStyle(fontSize: 11, color: FarmLensColors.textSecondary),
+          l10n.noImageStored,
+          style: TextStyle(fontSize: 12, color: p.textSecondary),
           textAlign: TextAlign.center,
         ),
       ],

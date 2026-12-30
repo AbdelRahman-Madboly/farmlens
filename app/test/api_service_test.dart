@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:farmlens/models/fusion_settings.dart';
 import 'package:farmlens/services/api_service.dart';
@@ -109,5 +110,71 @@ void main() {
 
   test('imageUrl', () {
     expect(ApiService(base).imageUrl('FL-001-x'), '$base/api/image/FL-001-x');
+  });
+
+  test('triggerScan posts /api/scan with API key and parses LiveData', () async {
+    late http.Request sent;
+    final client = MockClient((req) async {
+      sent = req;
+      return http.Response(
+        jsonEncode({
+          ...nodeCycleJson(cycleId: 'FL-001-scan-1'),
+          'scan_source': 'manual',
+          'ai_mode': 'heuristic',
+        }),
+        200,
+      );
+    });
+    final api = ApiService(base, client: client, apiKey: 'scan-key');
+    final res = await api.triggerScan();
+    expect(sent.method, 'POST');
+    expect(sent.url.path, '/api/scan');
+    expect(sent.headers['X-API-Key'], 'scan-key');
+    expect(res, isNotNull);
+    expect(res!.cycleId, 'FL-001-scan-1');
+    expect(res.scanSource, 'manual');
+  });
+
+  test('uploadAndScan posts multipart image and parses LiveData', () async {
+    final fakeBytes = Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]);
+    final client = MockClient.streaming((req, bodyStream) async {
+      expect(req.method, 'POST');
+      expect(req.url.path, '/api/scan/upload');
+      expect(req.headers['X-API-Key'], 'up-key');
+      final body = await bodyStream.toBytes();
+      expect(utf8.decode(body, allowMalformed: true), contains('leaf.jpg'));
+      return http.StreamedResponse(
+        Stream.value(utf8.encode(jsonEncode({
+          ...nodeCycleJson(cycleId: 'FL-001-up-1'),
+          'scan_source': 'upload',
+        }))),
+        200,
+      );
+    });
+    final api = ApiService(base, client: client, apiKey: 'up-key');
+    final res = await api.uploadAndScan(fakeBytes, filename: 'leaf.jpg');
+    expect(res, isNotNull);
+    expect(res!.cycleId, 'FL-001-up-1');
+    expect(res.scanSource, 'upload');
+  });
+
+  test('fetchTtsAudio returns WAV bytes on 200 and null on 501', () async {
+    final wav = Uint8List(64)..setAll(0, [0x52, 0x49, 0x46, 0x46]);
+    final okClient = MockClient((req) async {
+      expect(req.url.path, '/api/tts');
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body['lang'], 'ar');
+      return http.Response.bytes(wav, 200);
+    });
+    final bytes =
+        await ApiService(base, client: okClient).fetchTtsAudio('مرحبا');
+    expect(bytes, isNotNull);
+    expect(bytes!.length, 64);
+
+    final fallbackClient = MockClient((_) async => http.Response('501', 501));
+    expect(
+      await ApiService(base, client: fallbackClient).fetchTtsAudio('مرحبا'),
+      isNull,
+    );
   });
 }

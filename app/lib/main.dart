@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'providers/settings_provider.dart';
+import 'l10n/app_localizations.dart';
 import 'providers/connection_provider.dart';
 import 'providers/live_provider.dart';
 import 'providers/log_provider.dart';
+import 'providers/settings_provider.dart';
+import 'providers/voiceover_provider.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -36,12 +38,28 @@ class _FarmLensAppState extends State<FarmLensApp> {
         ChangeNotifierProvider(create: (_) => ConnectionProvider()),
         ChangeNotifierProvider(create: (_) => LiveProvider()),
         ChangeNotifierProvider(create: (_) => LogProvider()),
+        ChangeNotifierProvider(create: (_) => VoiceoverProvider()),
       ],
-      child: MaterialApp.router(
-        title: 'FarmLens',
-        theme: farmLensTheme(),
-        routerConfig: _routerWrapper.router,
-        debugShowCheckedModeBanner: false,
+      child: Consumer<SettingsProvider>(
+        builder: (context, settings, _) {
+          return MaterialApp.router(
+            title: 'FarmLens',
+            locale: settings.locale,
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            theme: buildFarmLensTheme(
+              locale: settings.locale,
+              brightness: Brightness.light,
+            ),
+            darkTheme: buildFarmLensTheme(
+              locale: settings.locale,
+              brightness: Brightness.dark,
+            ),
+            themeMode: settings.themeMode,
+            routerConfig: _routerWrapper.router,
+            debugShowCheckedModeBanner: false,
+          );
+        },
       ),
     );
   }

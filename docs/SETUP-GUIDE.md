@@ -92,12 +92,12 @@ Open a terminal on the Pi, by any of these routes:
 Replace `pi` with the username you chose. Then paste this line and press Enter:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AbdelRahman-Madboly/farmlens/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Ma7moud-Hatem/farmlens/main/install.sh | bash
 ```
 
 Copy it exactly. If you get `curl: (22) ... error: 404`, the URL was mistyped;
 the full form is
-`curl -fsSL https://raw.githubusercontent.com/AbdelRahman-Madboly/farmlens/main/node/rpi/bootstrap.sh | bash`
+`curl -fsSL https://raw.githubusercontent.com/Ma7moud-Hatem/farmlens/main/node/rpi/bootstrap.sh | bash`
 (note `node/rpi/`).
 
 It takes five to ten minutes. It:
@@ -128,7 +128,7 @@ camera permissions and the new hostname.
 ## 5. Install the app and connect
 
 1. On the phone, open
-   <https://github.com/AbdelRahman-Madboly/farmlens/releases/latest/download/farmlens.apk>,
+   <https://github.com/Ma7moud-Hatem/farmlens/releases/latest/download/farmlens.apk>,
    download it and open the file. Android asks to allow installing apps from
    the browser or file manager: allow it, then tap **Install**.
 2. Open **FarmLens**. It looks for the node on the hotspot and opens the

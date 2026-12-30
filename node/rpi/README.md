@@ -45,7 +45,7 @@ Raspberry Pi OS Bookworm or newer (it uses NetworkManager). On the Pi, as your
 normal user:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AbdelRahman-Madboly/farmlens/main/node/rpi/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Ma7moud-Hatem/farmlens/main/node/rpi/bootstrap.sh | bash
 ```
 
 or, from a clone, `./setup.sh`. The step-by-step guide for a demo over a phone
@@ -93,8 +93,10 @@ Useful commands: `journalctl -u farmlens -f` (live log),
 | `API_KEY` | empty | If set, write endpoints need `X-API-Key` (see `SECURITY.md`) |
 | `SENSOR_MODE` | `mock` | `mock` or `esp32` |
 | `SENSOR_INTERVAL_S` | `5` | Mock sensor update interval |
-| `AI_MODE` | `mock` | `mock` or `tflite` |
+| `AI_MODE` | `mock` | `mock`, `heuristic` (OpenCV HSV/Lab leaf analysis), `tflite`, or `auto` (tries `tflite`, falls back to `heuristic`) |
+| `AI_INPUT_NORM` | `auto` | `auto`, `0_1`, or `-1_1` normalization for TFLite float/quantized inputs |
 | `MODEL_FILE` | `plant_disease.tflite` | Model file name inside `models/` |
+| `LABELS_FILE` | `labels.txt` | Optional class label file inside `models/` (overrides `DISEASE_CLASSES`) |
 | `CONFIDENCE_THRESHOLD` | `0.25` | Below this top probability the result is `none` |
 | `CAMERA_BACKEND` | `mock` | `auto` (Pi camera, else USB webcam, else mock, decided at each start; `setup.sh` writes this), `mock`, `picamera2` or `opencv`. `/api/status` reports the one in use in `camera_backend` and why it fell back in `camera_note` |
 | `STREAM_FPS` | `10` | Frames per second of `/api/stream` |
@@ -103,16 +105,24 @@ Useful commands: `journalctl -u farmlens -f` (live log),
 | `DEFAULT_W1`, `DEFAULT_W2`, `DEFAULT_THETA` | `0.6`, `0.4`, `0.5` | Fusion defaults |
 | `MOISTURE_STRESS_THRESHOLD`, `WATER_STRESS_THRESHOLD` | `30`, `20` | Stress thresholds in % |
 
-## Using a TFLite model
+## Using a TFLite or Prototype AI model
 
-No model ships with this repository. To try one:
+No model binary is committed to this repository, so two zero-setup modes work out of the box:
+
+- `AI_MODE=heuristic`: real-frame OpenCV HSV/Lab analysis (<30 ms) measuring green ratio, chlorosis (yellowing), dark necrotic spots, and blur/brightness quality.
+- `AI_MODE=auto`: loads `models/plant_disease.tflite` + `models/labels.txt` when present, and falls back to `heuristic` otherwise.
+
+To fetch and verify a quantized PlantVillage MobileNetV2 prototype model offline:
 
 1. `pip install ai-edge-litert` (or `tflite-runtime`).
-2. Put a classifier with input `[1, H, W, 3]` and output `[1, N]` at
-   `models/plant_disease.tflite`. Its output order must match
-   `DISEASE_CLASSES` in `config.py`, or edit that list.
-3. Set `AI_MODE=tflite` and restart. `/api/status` reports `ai_mode: tflite`
-   only if the model loaded; otherwise the log says why it fell back to mock.
+2. Run the helper script (while connected to internet during setup):
+   ```bash
+   cd node/rpi
+   .venv/bin/python scripts/fetch_prototype_model.py
+   ```
+   This downloads `models/plant_disease.tflite` and `models/labels.txt` and validates the `[1, H, W, 3]` input and `[1, N]` output tensors.
+3. Or place your own classifier `.tflite` in `models/plant_disease.tflite` with a matching `models/labels.txt` (one class per line, or `0 ClassName`).
+4. Set `AI_MODE=auto` (or `AI_MODE=tflite`) in `.env` and restart. `/api/status` reports `ai_mode: tflite` only if the model loaded; otherwise it logs why it fell back.
 
 ## Files
 
@@ -121,11 +131,13 @@ No model ships with this repository. To try one:
 | `main.py` | Entry point, cycle loop, starts the mock sensor |
 | `config.py` | Settings from environment and `.env` |
 | `mock_sensor.py` | Simulated sensor readings |
-| `inference.py` | Mock and TFLite inference |
+| `inference.py` | Mock, OpenCV heuristic, and TFLite inference |
 | `fusion.py` | Sensor store and fusion scoring |
+| `arabic_speech.py` | 18-class Arabic/English labels, clinical guidance, speech normalizer |
+| `tts.py` | Offline Piper TTS (`POST /api/tts`) with SHA-256 WAV disk cache |
 | `camera.py` | Camera backends, overlay, JPEG helpers |
 | `logger.py` | SQLite history, image paths |
-| `api.py` | REST API, MJPEG stream and web dashboard |
+| `api.py` | REST API, on-demand scan/upload, TTS, MJPEG stream and web dashboard |
 | `schema.py` | Response and request models |
 | `setup.sh` | Raspberry Pi install and update |
 | `bootstrap.sh` | Clones or updates the repo, then runs `setup.sh` |

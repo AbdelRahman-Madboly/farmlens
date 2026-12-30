@@ -3,7 +3,7 @@ description: FarmLens companion app for a crop-health node prototype (simulated 
 
 publish_to: 'none'
 
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -11,6 +11,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
 
   # HTTP client
   http: ^1.2.0
@@ -26,6 +29,11 @@ dependencies:
 
   # Persistent settings storage
   shared_preferences: ^2.2.0
+
+  # Offline voiceover & gallery photo testing
+  flutter_tts: ^4.2.0
+  audioplayers: ^6.1.0
+  image_picker: ^1.1.2
 
   # Icons
   cupertino_icons: ^1.0.6
@@ -46,6 +54,23 @@ flutter_launcher_icons:
   adaptive_icon_foreground: "assets/icon/farmlens_icon.png"
 
 flutter:
+  generate: true
   uses-material-design: true
   assets:
     - assets/icon/
+    - assets/audio/ar/
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo-Regular.ttf
+        - asset: assets/fonts/Cairo-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Cairo-Bold.ttf
+          weight: 700
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700

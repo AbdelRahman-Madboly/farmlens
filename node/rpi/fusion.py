@@ -18,6 +18,7 @@ from config import (
     MOISTURE_STRESS_THRESHOLD, WATER_STRESS_THRESHOLD,
     NODE_ID,
 )
+import arabic_speech
 
 log = logging.getLogger("farmlens.fusion")
 
@@ -57,17 +58,21 @@ def _initial_settings() -> dict:
 _sensor: dict = _initial_sensor()
 _settings: dict = _initial_settings()
 _cycle_count = 0
+_last_cycle_base = ""
+_same_sec_seq = 1
 
 
 def reset():
     """Restore the initial state. Used by tests."""
-    global _cycle_count
+    global _cycle_count, _last_cycle_base, _same_sec_seq
     with _lock:
         _sensor.clear()
         _sensor.update(_initial_sensor())
         _settings.clear()
         _settings.update(_initial_settings())
         _cycle_count = 0
+        _last_cycle_base = ""
+        _same_sec_seq = 1
 
 
 def update_sensor(data: dict, source: str = SOURCE_ESP32):
@@ -132,19 +137,27 @@ def compute(detection_class: str, confidence: float, now: float | None = None) -
     as returned by InferenceEngine.run(). Returns the full result dict: it is
     served at /api/live and saved to SQLite. Fields are documented in schema.py.
     """
+    global _last_cycle_base, _same_sec_seq
+    now = time.time() if now is None else now
+    base_id = f"{NODE_ID}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}"
+
     with _lock:
         s   = dict(_sensor)
         cfg = dict(_settings)
+        if base_id == _last_cycle_base:
+            _same_sec_seq += 1
+            cycle_id = f"{base_id}-{_same_sec_seq}"
+        else:
+            _last_cycle_base = base_id
+            _same_sec_seq = 1
+            cycle_id = base_id
 
-    now = time.time() if now is None else now
     m_stress, w_stress = stress_flags(s["moisture_pct"], s["water_pct"])
     cs = soil_stress(m_stress, w_stress)
     cc = combined_score(confidence, cs, cfg["w1"], cfg["w2"])
     alert = cc > cfg["theta"]
 
-    cycle_id = f"{NODE_ID}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}"
-
-    return {
+    result = {
         "ts":              int(now),
         "node_id":         s["node_id"],
         "moisture_raw":    s["moisture_raw"],
@@ -164,6 +177,8 @@ def compute(detection_class: str, confidence: float, now: float | None = None) -
         "fault":           s["fault"],
         "sensor_source":   s["source"],
     }
+    result.update(arabic_speech.diagnose_and_guide(result))
+    return result
 
 
 def esp32_connected() -> bool:

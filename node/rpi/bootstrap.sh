@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # FarmLens node: one command to install or update from GitHub.
 #
-#   curl -fsSL https://raw.githubusercontent.com/AbdelRahman-Madboly/farmlens/main/node/rpi/bootstrap.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Ma7moud-Hatem/farmlens/main/node/rpi/bootstrap.sh | bash
 #
 # Clones the repo to ~/farmlens (or updates it if it is already there), then
 # runs node/rpi/setup.sh. Options after "bash -s --" go to setup.sh, e.g.
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 main() {
-    local repo_url="${FARMLENS_REPO:-https://github.com/AbdelRahman-Madboly/farmlens.git}"
+    local repo_url="${FARMLENS_REPO:-https://github.com/Ma7moud-Hatem/farmlens.git}"
     local dir="${FARMLENS_DIR:-$HOME/farmlens}"
 
     if ! command -v git >/dev/null; then
